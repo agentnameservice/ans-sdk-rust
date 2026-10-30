@@ -367,8 +367,18 @@ let verifier = ServerVerifier::builder()
 |---|---|
 | `rustls` | Enables `AnsServerCertVerifier` and `AnsClientCertVerifier` for rustls TLS integration |
 | `scitt` | Enables SCITT verification and ANS-6 DPoP: `ScittKeyStore`, `verify_status_token`, `verify_receipt`, `ScittHeaderSupplier`, `HttpScittClient`, `Signer`, `verify_caller` |
+| `identity` | Verifies sealed DID control proofs and current identity badges. Add `scitt` to authenticate COSE receipts. |
 | `fast-verify` | Uses `ring` for ECDSA P-256 verification (implies `scitt`); the default backend is `p256`. Both are tested in CI. Benchmark on your deployment target |
 | `test-support` | Exposes `MockDnsResolver`, `MockTransparencyLogClient`, and `MockScittClient` for use in downstream integration tests |
+
+## Verified Identity evidence
+
+With `identity` enabled, `IdentityVerifier` verifies operator signatures and
+binds the proven methods to the current badge. The latest-event receipt can
+authenticate a proof event when `scitt` is also enabled. After a subsequent
+link or unlink, supply a saved proof receipt or read the entry named by
+`keysLogId` from the audit over trusted HTTPS. Observed revocation is terminal.
+The [identity verification guide](../../docs/SPEC-COMPLIANCE.md) includes the public workflow.
 
 ## License
 

@@ -52,7 +52,7 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-clippy-${{ matrix.backend }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: ${{ runner.os }}-cargo-clippy-
-      - run: cargo clippy --locked --workspace --features ans-verify/test-support,ans-verify/rustls,ans-verify/scitt${{ matrix.extra_features }}
+      - run: cargo clippy --locked --workspace --features ans-verify/test-support,ans-verify/rustls,ans-verify/identity,ans-verify/scitt${{ matrix.extra_features }}
 
   test:
     name: ${{ matrix.name }}
@@ -79,7 +79,7 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-test-${{ matrix.backend }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: ${{ runner.os }}-cargo-test-
-      - run: cargo test --locked --workspace --features ans-verify/test-support,ans-verify/rustls,ans-verify/scitt${{ matrix.extra_features }}
+      - run: cargo test --locked --workspace --features ans-verify/test-support,ans-verify/rustls,ans-verify/identity,ans-verify/scitt${{ matrix.extra_features }}
       - name: Benchmark smoke test
         run: cargo bench --locked --profile dev -p ans-verify --bench scitt_verification --features test-support,rustls,scitt${{ matrix.extra_features }} -- --test
 
@@ -117,7 +117,7 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-doc-${{ hashFiles('Cargo.lock') }}
           restore-keys: ${{ runner.os }}-cargo-doc-
-      - run: cargo doc --workspace --no-deps --features ans-verify/rustls,ans-verify/scitt
+      - run: cargo doc --workspace --no-deps --features ans-verify/rustls,ans-verify/identity,ans-verify/scitt
 
   msrv:
     name: ${{ matrix.name }}
@@ -144,7 +144,7 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-msrv-${{ matrix.backend }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: ${{ runner.os }}-cargo-msrv-
-      - run: cargo check --locked --workspace --features ans-verify/rustls,ans-verify/scitt${{ matrix.extra_features }}
+      - run: cargo check --locked --workspace --features ans-verify/rustls,ans-verify/identity,ans-verify/scitt${{ matrix.extra_features }}
 
   audit:
     name: Security Audit
@@ -189,7 +189,7 @@ jobs:
         run: |
           cargo llvm-cov \
             --workspace \
-            --features ans-verify/test-support,ans-verify/rustls,ans-verify/scitt \
+            --features ans-verify/test-support,ans-verify/rustls,ans-verify/identity,ans-verify/scitt \
             --fail-under-lines 90 \
             | tee coverage-report.txt
       # Fork pull requests receive a read-only token. Keep enforcement,
