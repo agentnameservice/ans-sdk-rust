@@ -105,3 +105,15 @@ Public timestamp fields now use `jiff::Timestamp`. RFC 3339 JSON timestamps reta
 
 Caller badge lookup prefers an exact version, then a legacy versionless record.
 A malformed version invalidates the record. If the host publishes only other numbered versions, the verifier returns `VersionNotPublished`. Reject this caller.
+
+## ANS names and CSR validation
+
+`Fqdn::new` and deserialization reject IP literals, single-label hosts, multiple
+trailing dots, and names longer than 253 bytes. One trailing root dot is
+normalized. `Version::parse` rejects signed and leading-zero components.
+Previously accepted invalid values must be corrected at their source.
+
+CSR host errors arise at this shared boundary. The obsolete
+`CsrError::HostTooLong`, `HostIsIpLiteral`, `HostNotFullyQualified`, and
+`InvalidName` variants are removed. CSR SANs are constructed directly from the
+validated host and version.
