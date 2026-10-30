@@ -165,3 +165,10 @@ values are preserved. A malformed join sets `identities_unavailable`.
 Identity JSON reads rely on the configured trusted HTTPS log. Proof preparation
 returns `InvalidIdentityChallenge` for a bad RA challenge and signs the original
 served payload segment. Supply only public JWK key parameters when a hint is required.
+
+## DNSSEC-authenticated DANE
+
+DANE binds TLSA records to the queried service name and requires every CNAME hop
+and the terminal TLSA record set to be DNSSEC-secure. Unrelated signed answers,
+unsigned records, and unproven aliases are ignored with `ValidateIfPresent`
+and cannot satisfy `Required`.
