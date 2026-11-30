@@ -80,7 +80,7 @@ moka = { version = "0.12.16", features = ["future", "sync"] }
 # Testing
 tokio-test = "0.4.6"
 wiremock = "0.6.5"
-rstest = "0.28.0"
+rstest = "0.29.0"
 test-log = { version = "0.2.21", features = ["trace"] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
