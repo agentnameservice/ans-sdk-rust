@@ -221,6 +221,14 @@ pub enum VerificationOutcome {
         fqdn: String,
     },
 
+    /// The host has badge records but none for the caller's certificate version.
+    VersionNotPublished {
+        /// Host named by the peer.
+        fqdn: String,
+        /// Version from the peer's identity certificate.
+        version: Version,
+    },
+
     /// Badge status is invalid for connections.
     InvalidStatus {
         /// The invalid status.
@@ -363,6 +371,9 @@ impl VerificationOutcome {
         match self {
             Self::Verified { badge, .. } => Ok(badge),
             Self::NotAnsAgent { fqdn } => Err(AnsError::Dns(DnsError::NotFound { fqdn })),
+            Self::VersionNotPublished { fqdn, version } => Err(AnsError::Verification(
+                VerificationError::VersionNotPublished { fqdn, version },
+            )),
             Self::InvalidStatus { status, .. } => {
                 Err(AnsError::Verification(VerificationError::InvalidStatus {
                     status,
@@ -1546,8 +1557,10 @@ impl ClientVerifier {
                         .invalidate(&CacheKey::fqdn_version(&fqdn, &version))
                         .await;
                 }
-                return VerificationOutcome::NotAnsAgent {
+                tracing::warn!(%fqdn, %version, "Caller badge version is not published");
+                return VerificationOutcome::VersionNotPublished {
                     fqdn: fqdn.to_string(),
+                    version,
                 };
             }
             Err(e) => {
@@ -1735,8 +1748,10 @@ impl ClientVerifier {
         {
             Ok(Some(record)) => record,
             Ok(None) => {
-                return VerificationOutcome::NotAnsAgent {
+                tracing::warn!(%fqdn, %version, "Caller badge version is not published");
+                return VerificationOutcome::VersionNotPublished {
                     fqdn: fqdn.to_string(),
+                    version: version.clone(),
                 };
             }
             Err(e) => return VerificationOutcome::DnsError(e),

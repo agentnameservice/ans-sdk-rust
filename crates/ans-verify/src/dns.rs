@@ -119,7 +119,7 @@ impl BadgeRecord {
             if let Some(v) = part.strip_prefix("v=") {
                 format_version = Some(v.to_string());
             } else if let Some(v) = part.strip_prefix("version=") {
-                version = Version::parse(v).ok();
+                version = Some(Version::parse(v)?);
             } else if let Some(u) = part.strip_prefix("url=") {
                 // Validate URL syntax but store as String to avoid exposing url::Url
                 url::Url::parse(u).map_err(|e| ParseError::InvalidUrl(e.to_string()))?;
@@ -554,7 +554,7 @@ impl TxtDiscoveryRecord {
             if let Some(v) = part.strip_prefix("v=") {
                 format_version = Some(v.to_string());
             } else if let Some(v) = part.strip_prefix("version=") {
-                version = Version::parse(v).ok();
+                version = Some(Version::parse(v)?);
             } else if let Some(p) = part.strip_prefix("p=") {
                 protocol_token = Some(p.to_string());
             } else if let Some(m) = part.strip_prefix("mode=") {
@@ -1612,6 +1612,13 @@ mod tests {
 
         assert_eq!(record.format_version, "ra-badge1");
         assert_eq!(record.version, Some(Version::new(1, 0, 0)));
+    }
+
+    #[test]
+    fn malformed_badge_version_is_not_a_legacy_record() {
+        let result =
+            BadgeRecord::parse("v=ans-badge1; version=v1.0.0-rc1; url=https://tl.example/agent");
+        assert!(matches!(result, Err(ParseError::InvalidVersion(_))));
     }
 
     #[tokio::test]

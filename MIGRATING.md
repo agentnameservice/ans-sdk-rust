@@ -95,7 +95,13 @@ HTTP 429 and interrupted response bodies now use outage handling. HTTP 401/403,
 404, and complete but malformed responses remain determinate failures and cannot
 enable stale-cache fallback.
 
+# Migrating from 0.2 to 0.3
+
+## Timestamps
+
+Public timestamp fields now use `jiff::Timestamp`. RFC 3339 JSON timestamps retain their wire format. Use `as_second()` to read Unix seconds.
+
 ## Caller badge versions
 
 Caller badge lookup prefers an exact version, then a legacy versionless record.
-A different numbered version is never substituted.
+A malformed version invalidates the record. If the host publishes only other numbered versions, the verifier returns `VersionNotPublished`. Reject this caller.

@@ -1873,7 +1873,7 @@ async fn test_6_3_no_matching_version() {
 
     // Missing caller-version evidence stops before fetching another version.
     assert!(
-        matches!(outcome, VerificationOutcome::NotAnsAgent { .. }),
+        matches!(outcome, VerificationOutcome::VersionNotPublished { .. }),
         "No matching version should reject, got: {:?}",
         outcome
     );
@@ -2723,6 +2723,9 @@ async fn missing_version_during_refresh_invalidates_the_old_badge() {
     let outcome = verifier
         .verify(&mtls_cert(host, "v1.0.0", IDENTITY_FP))
         .await;
-    assert!(matches!(outcome, VerificationOutcome::NotAnsAgent { .. }));
+    assert!(matches!(
+        outcome,
+        VerificationOutcome::VersionNotPublished { .. }
+    ));
     assert!(cache.get_by_fqdn_version(&fqdn, &version).await.is_none());
 }

@@ -181,6 +181,15 @@ impl TlogError {
 #[derive(Debug, Error, Clone)]
 #[non_exhaustive]
 pub enum VerificationError {
+    /// The peer's certified version has no matching badge record.
+    #[error("ANS badge version {version} is not published for {fqdn}")]
+    VersionNotPublished {
+        /// The certified agent host.
+        fqdn: String,
+        /// The certified agent version.
+        version: ans_types::Version,
+    },
+
     /// Badge status is not valid for connections
     #[error("Badge status {status:?} is not valid for connections")]
     InvalidStatus {
