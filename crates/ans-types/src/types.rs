@@ -24,15 +24,13 @@ impl Fqdn {
 
         // Remove trailing dot if present
         let domain = domain.strip_suffix('.').unwrap_or(&domain);
-        if domain.len() > 253 || domain.split('.').count() < 2 {
+        if domain.len() > 253 {
             return Err(ParseError::InvalidFqdn(
-                "ANS hosts require at least two labels and at most 253 octets".into(),
+                "ANS hosts must not exceed 253 octets".into(),
             ));
         }
         if domain.parse::<std::net::IpAddr>().is_ok() {
-            return Err(ParseError::InvalidFqdn(
-                "ANS hosts cannot be IP literals".into(),
-            ));
+            return Err(ParseError::NotAgentHost(domain.to_owned()));
         }
 
         // Check for valid characters and structure
@@ -55,6 +53,9 @@ impl Fqdn {
             }
         }
 
+        if !domain.contains('.') {
+            return Err(ParseError::NotAgentHost(domain.to_owned()));
+        }
         Ok(Self(domain.to_lowercase()))
     }
 
@@ -625,9 +626,15 @@ mod tests {
             ]
             .join("."),
         ] {
-            assert!(Fqdn::new(&host).is_err());
-            assert!(serde_json::from_value::<Fqdn>(serde_json::json!(host)).is_err());
-            assert!(AnsName::parse(&format!("ans://v1.0.0.{host}")).is_err());
+            assert!(Fqdn::new(&host).is_err(), "{host}");
+            assert!(
+                serde_json::from_value::<Fqdn>(serde_json::json!(host)).is_err(),
+                "{host}"
+            );
+            assert!(
+                AnsName::parse(&format!("ans://v1.0.0.{host}")).is_err(),
+                "{host}"
+            );
         }
         let host: Fqdn = serde_json::from_str("\"Agent.Example.COM.\"").unwrap();
         assert_eq!(host.as_str(), "agent.example.com");
@@ -646,8 +653,11 @@ mod tests {
             "1.0.0-rc1",
             "1.0.0+build",
         ] {
-            assert!(Version::parse(version).is_err());
-            assert!(AnsName::parse(&format!("ans://v{version}.agent.example.com")).is_err());
+            assert!(Version::parse(version).is_err(), "{version}");
+            assert!(
+                AnsName::parse(&format!("ans://v{version}.agent.example.com")).is_err(),
+                "{version}"
+            );
         }
         assert_eq!(Version::parse("0.0.0").unwrap(), Version::new(0, 0, 0));
     }

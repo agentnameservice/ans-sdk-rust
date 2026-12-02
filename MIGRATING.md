@@ -117,3 +117,8 @@ CSR host errors arise at this shared boundary. The obsolete
 `CsrError::HostTooLong`, `HostIsIpLiteral`, `HostNotFullyQualified`, and
 `InvalidName` variants are removed. CSR SANs are constructed directly from the
 validated host and version.
+
+Server verification classifies IP addresses and valid single-label destinations as
+`NotAnsAgent` without DNS lookup. Prefetch reports DNS not found for these hosts.
+Malformed names return a parse error. Client verification rejects identity
+certificates that name an ineligible host.

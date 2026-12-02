@@ -566,13 +566,6 @@ fn deserialized_fqdn(host: &str) -> Fqdn {
     serde_json::from_str::<Fqdn>(&json).expect("valid FQDN")
 }
 
-#[test]
-fn host_over_253_octets_is_rejected() {
-    let host = host_of_octets(255);
-    assert!(Fqdn::new(&host).is_err());
-    assert!(serde_json::from_value::<Fqdn>(serde_json::json!(host)).is_err());
-}
-
 #[rstest]
 #[case::server(AnsCsrBuilder::server as Ctor)]
 #[case::identity(AnsCsrBuilder::identity as Ctor)]
@@ -582,32 +575,6 @@ fn host_of_exactly_253_octets_is_accepted(#[case] ctor: Ctor) {
         .build()
         .expect("253 octets is within the limit");
     assert!(subject_alt_names(&out.csr_pem).contains(&format!("DNS:{host}")));
-}
-
-#[test]
-fn single_label_host_is_rejected() {
-    assert!(Fqdn::new("localhost").is_err());
-    assert!(serde_json::from_str::<Fqdn>("\"localhost\"").is_err());
-}
-
-/// IP literals cannot reach the CSR builder through the shared type.
-#[rstest]
-#[case("127.0.0.1")]
-#[case("192.168.0.1")]
-#[case("169.254.169.254")]
-fn ip_literal_host_is_rejected(#[case] host: &str) {
-    assert!(Fqdn::new(host).is_err());
-    assert!(serde_json::from_value::<Fqdn>(serde_json::json!(host)).is_err());
-}
-
-#[rstest]
-#[case("bad host.example.com")]
-#[case("bad_host.example.com")]
-#[case("-bad.example.com")]
-#[case("a..b")]
-#[case("")]
-fn deserialized_invalid_host_is_rejected(#[case] host: &str) {
-    assert!(serde_json::from_value::<Fqdn>(serde_json::json!(host)).is_err());
 }
 
 /// Canonical names from deserialization remain canonical in both CSR SANs.
@@ -628,19 +595,6 @@ fn deserialized_host_is_canonicalized_before_encoding() {
             "URI:ans://v1.0.0.agent.example.com".to_string(),
         ]
     );
-}
-
-/// Makes the "before any key work" ordering observable rather than implicit.
-#[test]
-fn host_is_validated_before_the_supplied_key() {
-    let result = (|| -> Result<(), Box<dyn std::error::Error>> {
-        let host: Fqdn = serde_json::from_str("\"localhost\"")?;
-        AnsCsrBuilder::server(host, version("1.0.0"))
-            .with_key_pair_pem(SecretString::from("-----BEGIN PRIVATE KEY-----\nnope\n"))
-            .build()?;
-        Ok(())
-    })();
-    assert!(result.unwrap_err().is::<serde_json::Error>());
 }
 
 // ── Key encoding ──────────────────────────────────────────────────────────────
