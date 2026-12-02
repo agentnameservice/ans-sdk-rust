@@ -4,7 +4,7 @@ Shared domain types for the Agent Name Service (ANS) ecosystem.
 
 ## Overview
 
-This crate provides the foundational types used across all ANS crates. It defines the core domain vocabulary with a small dependency set (`serde` for serialization, `sha2`/`hex`/`subtle` for fingerprints, `chrono`/`url`/`uuid` for domain types).
+This crate provides the foundational types used across all ANS crates. It defines the core domain vocabulary with a small dependency set (`serde` for serialization, `sha2`/`hex`/`subtle` for fingerprints, `jiff`/`url`/`uuid` for domain types).
 
 ## Types
 

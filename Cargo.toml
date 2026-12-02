@@ -63,8 +63,8 @@ thiserror = "2.0.21"
 secrecy = { version = "0.10.3", features = ["serde"] }
 
 # Utilities
-chrono = { version = "0.4.45", default-features = false, features = ["serde", "std", "now"] }
-url = { version = "2.5.8", features = ["serde"] }
+jiff = { version = "0.2", default-features = false, features = ["std", "serde"] }
+url = { version = "2.5.9", features = ["serde"] }
 uuid = { version = "1.26.1", features = ["serde", "v4"] }
 tracing = "0.1.44"
 async-trait = "0.1.92"

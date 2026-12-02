@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use ans_types::*;
 use ans_verify::*;
-use chrono::Utc;
+use jiff::Timestamp;
 use uuid::Uuid;
 
 // =========================================================================
@@ -50,10 +50,10 @@ fn badge_with_status(
                         "identityCert": { "fingerprint": identity_fp, "type": "X509-OV-CLIENT" },
                         "serverCert": { "fingerprint": server_fp, "type": "X509-DV-SERVER" }
                     },
-                    "expiresAt": (Utc::now() + chrono::Duration::days(365)).to_rfc3339(),
-                    "issuedAt": Utc::now().to_rfc3339(),
+                    "expiresAt": (Timestamp::now() + std::time::Duration::from_secs(365 * 86_400)),
+                    "issuedAt": Timestamp::now(),
                     "raId": "test-ra",
-                    "timestamp": Utc::now().to_rfc3339()
+                    "timestamp": Timestamp::now()
                 },
                 "keyId": "test-key",
                 "signature": "test-sig"

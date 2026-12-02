@@ -111,7 +111,7 @@ impl Expiry<[u8; 32], Arc<VerifiedStatusToken>> for TokenContentExpiry {
         value: &Arc<VerifiedStatusToken>,
         _created_at: Instant,
     ) -> Option<Duration> {
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
         let remaining = (value.payload.exp - now).max(0).cast_unsigned();
         Some(Duration::from_secs(remaining))
     }
@@ -123,7 +123,7 @@ impl Expiry<[u8; 32], Arc<VerifiedStatusToken>> for TokenContentExpiry {
         _updated_at: Instant,
         _duration_until_expiry: Option<Duration>,
     ) -> Option<Duration> {
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
         let remaining = (value.payload.exp - now).max(0).cast_unsigned();
         Some(Duration::from_secs(remaining))
     }
@@ -139,7 +139,7 @@ impl Expiry<OutcomeKey, Arc<CachedScittOutcome>> for OutcomeExpiry {
         value: &Arc<CachedScittOutcome>,
         _created_at: Instant,
     ) -> Option<Duration> {
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
         let remaining = (value.exp - now).max(0).cast_unsigned();
         Some(Duration::from_secs(remaining))
     }
@@ -151,7 +151,7 @@ impl Expiry<OutcomeKey, Arc<CachedScittOutcome>> for OutcomeExpiry {
         _updated_at: Instant,
         _duration_until_expiry: Option<Duration>,
     ) -> Option<Duration> {
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
         let remaining = (value.exp - now).max(0).cast_unsigned();
         Some(Duration::from_secs(remaining))
     }
@@ -260,7 +260,7 @@ impl ScittVerificationCache {
 
         // Belt-and-suspenders expiry check (Moka handles eviction
         // asynchronously, so a just-expired entry could still be returned).
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
         if now >= outcome.exp {
             return None;
         }
@@ -298,7 +298,7 @@ impl ScittVerificationCache {
         // Re-check expiry — the Moka per-entry TTL handles eviction, but
         // there is a small race window where an expired entry is still
         // readable. This check closes it.
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
         if now >= token.payload.exp {
             return None;
         }
@@ -431,7 +431,7 @@ mod tests {
     }
 
     fn future_exp() -> i64 {
-        chrono::Utc::now().timestamp() + 3600
+        jiff::Timestamp::now().as_second() + 3600
     }
 
     fn past_exp() -> i64 {
@@ -1010,7 +1010,7 @@ mod tests {
     #[tokio::test]
     async fn token_expiring_exactly_now_returns_none() {
         let cache = ScittVerificationCache::with_defaults();
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
         let token = Arc::new(make_verified_token(now));
 
         cache.insert_verified_token(token_hash(1), token).await;
@@ -1023,7 +1023,7 @@ mod tests {
     #[tokio::test]
     async fn outcome_expiring_exactly_now_returns_none() {
         let cache = ScittVerificationCache::with_defaults();
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
         let outcome = make_outcome(now, VerificationTier::StatusTokenVerified);
 
         cache

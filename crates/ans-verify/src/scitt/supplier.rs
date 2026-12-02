@@ -574,7 +574,7 @@ mod tests {
         let payload_obj = StatusTokenPayload::new(
             agent_id,
             BadgeStatus::Active,
-            chrono::Utc::now().timestamp(),
+            jiff::Timestamp::now().as_second(),
             exp,
             ans_types::AnsName::parse("ans://v1.0.0.agent.example.com").unwrap(),
             vec![],
@@ -698,7 +698,7 @@ mod tests {
     async fn current_headers_returns_receipt_and_token() {
         let (signing_key, store) = make_key_and_store(1);
         let agent_id = Uuid::nil();
-        let exp = chrono::Utc::now().timestamp() + 3600;
+        let exp = jiff::Timestamp::now().as_second() + 3600;
 
         let receipt_bytes = make_receipt_bytes(&signing_key, b"test-event");
         let token_bytes = make_status_token_bytes(&signing_key, exp);
@@ -759,7 +759,7 @@ mod tests {
     async fn refresh_now_updates_artifacts() {
         let (signing_key, store) = make_key_and_store(1);
         let agent_id = Uuid::nil();
-        let exp = chrono::Utc::now().timestamp() + 3600;
+        let exp = jiff::Timestamp::now().as_second() + 3600;
 
         let receipt_bytes = make_receipt_bytes(&signing_key, b"event");
         let token_bytes = make_status_token_bytes(&signing_key, exp);

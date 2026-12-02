@@ -39,7 +39,7 @@ pub type ClockFn = Arc<dyn Fn() -> i64 + Send + Sync>;
 
 /// Returns the system UTC clock. This is the default used by all SCITT components.
 pub fn system_clock() -> ClockFn {
-    Arc::new(|| chrono::Utc::now().timestamp())
+    Arc::new(|| jiff::Timestamp::now().as_second())
 }
 
 // ── Public API (intended for external consumers) ─────────────────────────────

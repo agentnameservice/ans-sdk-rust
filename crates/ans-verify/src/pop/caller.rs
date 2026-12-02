@@ -242,7 +242,9 @@ where
         ));
     }
 
-    let now = opts.now.unwrap_or_else(|| chrono::Utc::now().timestamp());
+    let now = opts
+        .now
+        .unwrap_or_else(|| jiff::Timestamp::now().as_second());
     let proof_opts = VerifyProofOptions {
         access_token: opts.access_token.clone(),
         #[cfg(any(test, feature = "test-support"))]

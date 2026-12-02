@@ -111,7 +111,7 @@ impl Expiry<Uuid, Arc<VerifiedStatusToken>> for StatusTokenExpiry {
         value: &Arc<VerifiedStatusToken>,
         _created_at: Instant,
     ) -> Option<Duration> {
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
         let remaining = (value.payload.exp - now).max(0).cast_unsigned();
         Some(Duration::from_secs(remaining))
     }
@@ -126,7 +126,7 @@ impl Expiry<Uuid, Arc<VerifiedStatusToken>> for StatusTokenExpiry {
         _duration_until_expiry: Option<Duration>,
     ) -> Option<Duration> {
         // Recalculate TTL from the new token's exp claim.
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
         let remaining = (value.payload.exp - now).max(0).cast_unsigned();
         Some(Duration::from_secs(remaining))
     }
@@ -395,7 +395,7 @@ mod tests {
             .await;
 
         // Overwrite with different expiry
-        let new_exp = chrono::Utc::now().timestamp() + 3600; // 1 hour from now
+        let new_exp = jiff::Timestamp::now().as_second() + 3600; // 1 hour from now
         cache
             .insert(agent_id, Arc::new(make_verified_token(new_exp)))
             .await;
@@ -409,7 +409,7 @@ mod tests {
     #[test]
     fn expiry_future_token_returns_positive_duration() {
         let expiry = StatusTokenExpiry;
-        let exp = chrono::Utc::now().timestamp() + 3600; // 1 hour from now
+        let exp = jiff::Timestamp::now().as_second() + 3600; // 1 hour from now
         let token = Arc::new(make_verified_token(exp));
 
         let duration = expiry.expire_after_create(&Uuid::nil(), &token, Instant::now());
@@ -434,7 +434,7 @@ mod tests {
     #[test]
     fn expiry_exactly_now_returns_zero() {
         let expiry = StatusTokenExpiry;
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
         let token = Arc::new(make_verified_token(now));
 
         let duration = expiry.expire_after_create(&Uuid::nil(), &token, Instant::now());

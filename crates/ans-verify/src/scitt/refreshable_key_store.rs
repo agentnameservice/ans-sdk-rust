@@ -572,7 +572,7 @@ mod tests {
         refreshable.do_refresh().await.unwrap();
 
         let ts = refreshable.last_refreshed().await.unwrap();
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
         assert!((now - ts).abs() < 5);
     }
 

@@ -54,7 +54,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (identity_key, identity_cert_der, fingerprint) = caller_identity(CALLER_ANS_NAME)?;
     let (tl_key, key_store) = transparency_log_key();
     let agent_id = Uuid::new_v4();
-    let now = chrono::Utc::now().timestamp();
+    let now = jiff::Timestamp::now().as_second();
     let status_token = mint_status_token(&tl_key, agent_id, CALLER_ANS_NAME, &fingerprint, now);
     let receipt = mint_receipt(&tl_key, agent_id, CALLER_ANS_NAME);
     println!("  Identity fingerprint: {fingerprint}");
