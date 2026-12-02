@@ -26,6 +26,33 @@ impl IdentityProofAlgorithm {
             Self::Rs256 => "RS256",
         }
     }
+
+    fn validate_public_jwk(self, jwk: &Value) -> Result<()> {
+        let invalid = |message: &str| ClientError::Configuration(message.into());
+        let object = jwk
+            .as_object()
+            .ok_or_else(|| invalid("public JWK must be an object"))?;
+        let (key_type, curve, fields): (&str, Option<&str>, &[&str]) = match self {
+            IdentityProofAlgorithm::Es256 => ("EC", Some("P-256"), &["kty", "crv", "x", "y"]),
+            IdentityProofAlgorithm::EdDsa => ("OKP", Some("Ed25519"), &["kty", "crv", "x"]),
+            IdentityProofAlgorithm::Rs256 => ("RSA", None, &["kty", "n", "e"]),
+        };
+        if object.get("kty").and_then(Value::as_str) != Some(key_type)
+            || object.get("crv").and_then(Value::as_str) != curve
+            || object.len() != fields.len()
+            || !fields.iter().all(|key| {
+                object
+                    .get(*key)
+                    .and_then(Value::as_str)
+                    .is_some_and(|v| !v.is_empty())
+            })
+        {
+            return Err(invalid(
+                "supply only the public JWK parameters for the selected algorithm",
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// Exact bytes to sign and the immutable RA payload segment.
@@ -147,28 +174,7 @@ impl IdentityChallengeResponse {
         }
         let mut header = json!({"alg":algorithm.as_str(),"kid":kid});
         if let Some(jwk) = public_jwk {
-            let object = jwk
-                .as_object()
-                .ok_or_else(|| invalid("public JWK must be an object"))?;
-            let (key_type, curve, fields): (&str, Option<&str>, &[&str]) = match algorithm {
-                IdentityProofAlgorithm::Es256 => ("EC", Some("P-256"), &["kty", "crv", "x", "y"]),
-                IdentityProofAlgorithm::EdDsa => ("OKP", Some("Ed25519"), &["kty", "crv", "x"]),
-                IdentityProofAlgorithm::Rs256 => ("RSA", None, &["kty", "n", "e"]),
-            };
-            if object.get("kty").and_then(Value::as_str) != Some(key_type)
-                || object.get("crv").and_then(Value::as_str) != curve
-                || object.len() != fields.len()
-                || !fields.iter().all(|key| {
-                    object
-                        .get(*key)
-                        .and_then(Value::as_str)
-                        .is_some_and(|v| !v.is_empty())
-                })
-            {
-                return Err(invalid(
-                    "supply only the public JWK parameters for the selected algorithm",
-                ));
-            }
+            algorithm.validate_public_jwk(&jwk)?;
             header["jwk"] = jwk;
         }
         let protected = BASE64_URL_SAFE_NO_PAD.encode(serde_json::to_vec(&header)?);
