@@ -2063,18 +2063,12 @@ async fn partial_artifacts_follow_policy_without_hiding_failed_evidence() {
                         verifier.verify_client_with_scitt(&cert, &headers).await
                     };
                     if matches!(policy, ScittTierPolicy::RequireScitt) {
-                        assert!(
-                            matches!(
-                                outcome,
-                                VerificationOutcome::ScittError(ScittError::MissingArtifact(_))
-                            ),
-                            "{outcome:?}"
-                        );
+                        assert!(matches!(
+                            outcome,
+                            VerificationOutcome::ScittError(ScittError::MissingArtifact(_))
+                        ));
                     } else {
-                        assert!(
-                            matches!(outcome, VerificationOutcome::Verified { .. }),
-                            "{outcome:?}"
-                        );
+                        assert!(matches!(outcome, VerificationOutcome::Verified { .. }));
                     }
                 }
             }
@@ -2089,10 +2083,7 @@ async fn partial_artifacts_follow_policy_without_hiding_failed_evidence() {
                 } else {
                     verifier.verify_client_with_scitt(&cert, &headers).await
                 };
-                assert!(
-                    matches!(outcome, VerificationOutcome::ScittError(_)),
-                    "{outcome:?}"
-                );
+                assert!(matches!(outcome, VerificationOutcome::ScittError(_)));
             }
             let outcome = if is_server {
                 verifier
@@ -2101,16 +2092,13 @@ async fn partial_artifacts_follow_policy_without_hiding_failed_evidence() {
             } else {
                 verifier.verify_client_with_scitt(&cert, &complete).await
             };
-            assert!(
-                matches!(
-                    outcome,
-                    VerificationOutcome::ScittVerified {
-                        tier: VerificationTier::FullScitt,
-                        ..
-                    }
-                ),
-                "{outcome:?}"
-            );
+            assert!(matches!(
+                outcome,
+                VerificationOutcome::ScittVerified {
+                    tier: VerificationTier::FullScitt,
+                    ..
+                }
+            ));
         }
     }
 }
@@ -2134,13 +2122,10 @@ async fn partial_receipt_must_agree_with_the_live_badge() {
     let outcome = verifier
         .verify_server_with_scitt(HOST, &server_cert(HOST, SERVER_FP), &headers)
         .await;
-    assert!(
-        matches!(
-            outcome,
-            VerificationOutcome::ScittError(ScittError::IdentityBinding(_))
-        ),
-        "{outcome:?}"
-    );
+    assert!(matches!(
+        outcome,
+        VerificationOutcome::ScittError(ScittError::IdentityBinding(_))
+    ));
 }
 
 #[tokio::test]
