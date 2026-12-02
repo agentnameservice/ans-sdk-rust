@@ -122,3 +122,17 @@ Server verification classifies IP addresses and valid single-label destinations 
 `NotAnsAgent` without DNS lookup. Prefetch reports DNS not found for these hosts.
 Malformed names return a parse error. Client verification rejects identity
 certificates that name an ineligible host.
+
+## V2 management
+
+`AgentRegistrationRequest.identity_csr_pem` is `Option<String>` so a V2
+server-only registration omits `identityCsrPEM`. Existing `new(...)` calls retain
+an explicitly supplied CSR as `Some`, including an empty string. Use
+`without_identity(...)` for intentional omission; direct field assignments must
+wrap their value in `Some`. Servers decide which registration modes they support.
+V1 request routing and existing CSR APIs are unchanged.
+
+Response models preserve endpoint `metaDataHash`, badge `metadataHashes`, and
+`DEPRECATED` lifecycle status. Use `ApiVersion::V2` for `list_agents`. Both V1 and V2 support server-certificate renewal. Listing limits are 1–100; status filters are repeated
+query parameters and cursors are opaque. Renewal constructors select exactly
+one CSR or BYOC certificate source. Cancellation accepts empty 204 responses.
