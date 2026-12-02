@@ -2729,3 +2729,48 @@ async fn missing_version_during_refresh_invalidates_the_old_badge() {
     ));
     assert!(cache.get_by_fqdn_version(&fqdn, &version).await.is_none());
 }
+
+#[tokio::test]
+async fn server_destinations_outside_the_ans_profile() {
+    let verifier = AnsVerifier::builder()
+        .trusted_ra_domains(["tlog.example.com"])
+        .dns_resolver(Arc::new(MockDnsResolver::new()))
+        .tlog_client(Arc::new(MockTransparencyLogClient::new()))
+        .build()
+        .await
+        .unwrap();
+    for host in ["localhost", "payments", "10.0.0.5", "::1"] {
+        let cert = server_cert(host, SERVER_FP);
+        assert!(
+            verifier.verify_server(host, &cert).await.is_not_ans_agent(),
+            "{host}"
+        );
+        assert!(
+            matches!(
+                verifier.prefetch(host).await,
+                Err(AnsError::Dns(DnsError::NotFound { .. }))
+            ),
+            "{host}"
+        );
+        #[cfg(feature = "scitt")]
+        assert!(
+            verifier
+                .verify_server_with_scitt(host, &cert, &ScittHeaders::new(None, None))
+                .await
+                .is_not_ans_agent(),
+            "{host}"
+        );
+    }
+    assert!(matches!(
+        verifier
+            .verify_server("bad_name", &server_cert("bad_name", SERVER_FP))
+            .await,
+        VerificationOutcome::ParseError(_)
+    ));
+    assert!(matches!(
+        verifier
+            .verify_client(&mtls_cert("localhost", "v1.0.0", IDENTITY_FP))
+            .await,
+        VerificationOutcome::ParseError(_)
+    ));
+}
