@@ -460,7 +460,7 @@ let verifier = AnsVerifier::builder()
 | Outcome | Meaning |
 |---------|---------|
 | `Verified` | Certificate matches registered ANS agent (badge-based) |
-| `ScittVerified` | Certificate verified via SCITT status token (+ optional receipt) |
+| `ScittVerified` | Certificate verified via a SCITT receipt and status token for the same registration |
 | `NotAnsAgent` | The server destination cannot be an ANS host, or no badge DNS record was found |
 | `VersionNotPublished` | The caller presented an ANS certificate for a version the host no longer publishes. Reject the caller. |
 | `InvalidStatus` | Badge status is `EXPIRED` or `REVOKED` |
