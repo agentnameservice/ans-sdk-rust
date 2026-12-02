@@ -142,6 +142,13 @@ let client = AnsClient::builder()
     .build()?;
 ```
 
+## Owner listing and certificate renewal
+
+Select `ApiVersion::V2` to list your agent registrations with `list_agents`.
+Both API versions support certificate renewal. Submit a CSR or BYOC request with
+`submit_server_cert_renewal`, poll with `get_server_cert_renewal_status`, complete
+ACME validation with `verify_renewal_acme`, or cancel with `cancel_server_cert_renewal`.
+
 ## Verification Quick Start
 
 ### Server Verification (Client verifying Server)

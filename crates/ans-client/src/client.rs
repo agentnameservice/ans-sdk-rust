@@ -629,14 +629,13 @@ impl AnsClient {
         Err(ClientError::from_response(status.as_u16(), &body))
     }
 
-    /// Submit a CSR or BYOC server-certificate renewal on the V2 API.
+    /// Submit a CSR or BYOC server-certificate renewal on the configured API lane.
     #[instrument(skip(self, request))]
     pub async fn submit_server_cert_renewal(
         &self,
         agent_id: &str,
         request: &ServerCertificateRenewalRequest,
     ) -> Result<RenewalSubmissionResponse> {
-        self.require_v2("submit_server_cert_renewal")?;
         self.request(
             "POST",
             &self.agent_path(agent_id, "certificates/server/renewal"),
@@ -651,7 +650,6 @@ impl AnsClient {
         &self,
         agent_id: &str,
     ) -> Result<RenewalStatusResponse> {
-        self.require_v2("get_server_cert_renewal_status")?;
         self.request(
             "GET",
             &self.agent_path(agent_id, "certificates/server/renewal"),
@@ -663,7 +661,6 @@ impl AnsClient {
     /// Cancel a V2 renewal order; a successful empty response is accepted.
     #[instrument(skip(self))]
     pub async fn cancel_server_cert_renewal(&self, agent_id: &str) -> Result<()> {
-        self.require_v2("cancel_server_cert_renewal")?;
         self.request_empty(
             "DELETE",
             &self.agent_path(agent_id, "certificates/server/renewal"),
@@ -674,7 +671,6 @@ impl AnsClient {
     /// Validate renewal ACME challenges and continue CSR/BYOC issuance.
     #[instrument(skip(self))]
     pub async fn verify_renewal_acme(&self, agent_id: &str) -> Result<RenewalVerificationResponse> {
-        self.require_v2("verify_renewal_acme")?;
         self.request(
             "POST",
             &self.agent_path(agent_id, "certificates/server/renewal/verify-acme"),

@@ -146,6 +146,9 @@ pub enum RenewalType {
     ServerCsr,
     /// Operator-supplied certificate.
     ServerByoc,
+    /// A value introduced by a newer server.
+    #[serde(other)]
+    Unknown,
 }
 
 /// States returned by renewal submission, polling, and ACME verification.
@@ -165,6 +168,9 @@ pub enum RenewalStatus {
     Failed,
     /// Renewal window expired.
     Expired,
+    /// A value introduced by a newer server.
+    #[serde(other)]
+    Unknown,
 }
 
 /// Renewal challenges are keyed by ACME method, unlike registration's array.

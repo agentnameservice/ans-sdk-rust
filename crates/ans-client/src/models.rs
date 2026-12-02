@@ -241,16 +241,8 @@ impl AgentRegistrationRequest {
         endpoints: Vec<AgentEndpoint>,
     ) -> Self {
         Self {
-            agent_display_name: agent_display_name.into(),
-            agent_host: agent_host.into(),
-            version: version.into(),
-            agent_description: None,
             identity_csr_pem: Some(identity_csr_pem.into()),
-            server_csr_pem: None,
-            server_certificate_pem: None,
-            server_certificate_chain_pem: None,
-            endpoints,
-            discovery_profiles: Vec::new(),
+            ..Self::without_identity(agent_display_name, agent_host, version, endpoints)
         }
     }
 
@@ -262,9 +254,18 @@ impl AgentRegistrationRequest {
         version: impl Into<String>,
         endpoints: Vec<AgentEndpoint>,
     ) -> Self {
-        let mut request = Self::new(agent_display_name, agent_host, version, "", endpoints);
-        request.identity_csr_pem = None;
-        request
+        Self {
+            agent_display_name: agent_display_name.into(),
+            agent_host: agent_host.into(),
+            version: version.into(),
+            agent_description: None,
+            identity_csr_pem: None,
+            server_csr_pem: None,
+            server_certificate_pem: None,
+            server_certificate_chain_pem: None,
+            endpoints,
+            discovery_profiles: Vec::new(),
+        }
     }
 
     /// Set the DNS discovery profiles (V2 lane only — see
@@ -331,6 +332,9 @@ pub enum AgentLifecycleStatus {
     Expired,
     /// Agent was revoked.
     Revoked,
+    /// A value introduced by a newer server.
+    #[serde(other)]
+    Unknown,
 }
 
 /// HATEOAS link.

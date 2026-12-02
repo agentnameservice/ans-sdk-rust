@@ -133,7 +133,6 @@ wrap their value in `Some`. Servers decide which registration modes they support
 V1 request routing and existing CSR APIs are unchanged.
 
 Response models preserve endpoint `metaDataHash`, badge `metadataHashes`, and
-`DEPRECATED` lifecycle status. Use `ApiVersion::V2` for `list_agents` and all four
-server-renewal methods. Listing limits are 1–100; status filters are repeated
+`DEPRECATED` lifecycle status. Use `ApiVersion::V2` for `list_agents`. Both V1 and V2 support server-certificate renewal. Listing limits are 1–100; status filters are repeated
 query parameters and cursors are opaque. Renewal constructors select exactly
 one CSR or BYOC certificate source. Cancellation accepts empty 204 responses.

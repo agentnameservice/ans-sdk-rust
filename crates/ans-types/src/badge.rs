@@ -324,6 +324,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn merkle_proof_accepts_the_public_log_schema() {
+        let proof: MerkleProof = serde_json::from_value(serde_json::json!({
+            "leafIndex":0, "treeSize":1, "leafHash":"leaf", "rootHash":"root", "path":[]
+        }))
+        .unwrap();
+        assert!(proof.root_signature.is_empty());
+        assert_eq!(proof.tree_size, 1);
+    }
+
+    #[test]
     fn test_badge_status_valid_for_connection() {
         assert!(BadgeStatus::Active.is_valid_for_connection());
         assert!(BadgeStatus::Warning.is_valid_for_connection());
