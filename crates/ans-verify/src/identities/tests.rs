@@ -89,14 +89,13 @@ impl Signer {
         (jwk, format!("z{}", bs58::encode(bytes).into_string()))
     }
 }
-fn input(did: &str, kind: IdentityKind, nonce: u8) -> IdentityProofInput {
-    IdentityProofInput::new(
-        did,
-        ID,
-        BASE64_URL_SAFE_NO_PAD.encode([nonce; 32]),
-        RA,
-        kind,
-    )
+fn fresh_nonce() -> [u8; 32] {
+    ring::rand::generate(&ring::rand::SystemRandom::new())
+        .unwrap()
+        .expose()
+}
+fn input(did: &str, kind: IdentityKind, nonce: [u8; 32]) -> IdentityProofInput {
+    IdentityProofInput::new(did, ID, BASE64_URL_SAFE_NO_PAD.encode(nonce), RA, kind)
 }
 fn payload(input: &IdentityProofInput) -> String {
     BASE64_URL_SAFE_NO_PAD.encode(serde_json_canonicalizer::to_vec(input).unwrap())
@@ -117,7 +116,7 @@ fn key(
     fragment: &str,
     kind: IdentityKind,
     form: u8,
-    nonce: u8,
+    nonce: [u8; 32],
 ) -> ProvenIdentityKey {
     let (jwk, multibase) = signer.material();
     let kid = format!("{did}#{fragment}");
@@ -142,7 +141,14 @@ fn fixture() -> IdentityBadge {
     badge(
         DID,
         IdentityKind::DidWeb,
-        vec![key(&Signer::ed(3), DID, "one", IdentityKind::DidWeb, 0, 1)],
+        vec![key(
+            &Signer::ed(3),
+            DID,
+            "one",
+            IdentityKind::DidWeb,
+            0,
+            fresh_nonce(),
+        )],
     )
 }
 fn event(entry: &mut IdentityBadge) -> &mut IdentityEvent {
@@ -162,7 +168,14 @@ fn all_algorithms_and_key_representations_verify_real_signatures() {
             let entry = badge(
                 DID,
                 IdentityKind::DidWeb,
-                vec![key(&signer, DID, "one", IdentityKind::DidWeb, form, 1)],
+                vec![key(
+                    &signer,
+                    DID,
+                    "one",
+                    IdentityKind::DidWeb,
+                    form,
+                    fresh_nonce(),
+                )],
             );
             accept(&entry).unwrap();
             let mut corrupt = entry;
@@ -182,7 +195,14 @@ fn did_key_is_derived_from_identifier_not_supplied_jwk() {
     let mut entry = badge(
         &did,
         IdentityKind::DidKey,
-        vec![key(&signer, &did, &multibase, IdentityKind::DidKey, 1, 1)],
+        vec![key(
+            &signer,
+            &did,
+            &multibase,
+            IdentityKind::DidKey,
+            1,
+            fresh_nonce(),
+        )],
     );
     accept(&entry).unwrap();
     for field in ["id", "controller", "type", "publicKeyMultibase"] {
@@ -207,7 +227,8 @@ fn every_payload_binding_and_canonical_encoding_is_enforced() {
         "scheme",
     ] {
         let mut entry = fixture();
-        let mut value = serde_json::to_value(input(DID, IdentityKind::DidWeb, 1)).unwrap();
+        let mut value =
+            serde_json::to_value(input(DID, IdentityKind::DidWeb, fresh_nonce())).unwrap();
         value[field] = if field == "scheme" {
             json!("did:key")
         } else {
@@ -220,13 +241,14 @@ fn every_payload_binding_and_canonical_encoding_is_enforced() {
         );
         assert!(accept(&entry).is_err(), "accepted changed {field}");
     }
-    let canonical = serde_json_canonicalizer::to_vec(&input(DID, IdentityKind::DidWeb, 1)).unwrap();
+    let canonical =
+        serde_json_canonicalizer::to_vec(&input(DID, IdentityKind::DidWeb, fresh_nonce())).unwrap();
     let duplicate =
         String::from_utf8(canonical.clone())
             .unwrap()
             .replacen('{', "{\"raId\":\"evil\",", 1);
     for bytes in [
-        serde_json::to_vec_pretty(&input(DID, IdentityKind::DidWeb, 1)).unwrap(),
+        serde_json::to_vec_pretty(&input(DID, IdentityKind::DidWeb, fresh_nonce())).unwrap(),
         duplicate.into_bytes(),
         b"{}".to_vec(),
     ] {
@@ -240,7 +262,8 @@ fn every_payload_binding_and_canonical_encoding_is_enforced() {
     }
     // A valid 32-byte nonce is historical evidence, not a live challenge check.
     let mut historical = fixture();
-    event(&mut historical).keys[0] = key(&signer, DID, "one", IdentityKind::DidWeb, 0, 9);
+    event(&mut historical).keys[0] =
+        key(&signer, DID, "one", IdentityKind::DidWeb, 0, fresh_nonce());
     accept(&historical).unwrap();
 }
 
@@ -251,7 +274,7 @@ fn header_key_is_never_authority_and_algorithms_are_pinned() {
     let (attacker_jwk, _) = attacker.material();
     let header = json!({"alg":"EdDSA","kid":format!("{DID}#one"),"jwk":attacker_jwk});
     let mut entry = fixture();
-    let p = payload(&input(DID, IdentityKind::DidWeb, 1));
+    let p = payload(&input(DID, IdentityKind::DidWeb, fresh_nonce()));
     event(&mut entry).keys[0].signed_proof = compact(&signer, &header, &p);
     accept(&entry).unwrap(); // Extra header key does not override the sealed key.
     event(&mut entry).keys[0].signed_proof = compact(&attacker, &header, &p);
@@ -350,27 +373,28 @@ fn missing_evidence_and_malformed_methods_fail_closed() {
 
 #[test]
 fn multi_key_rounds_are_atomic_unique_and_share_one_payload() {
+    let shared = fresh_nonce();
     let a = Signer::ed(3);
     let b = Signer::ec();
     let mut entry = badge(
         DID,
         IdentityKind::DidWeb,
         vec![
-            key(&a, DID, "one", IdentityKind::DidWeb, 0, 1),
-            key(&b, DID, "two", IdentityKind::DidWeb, 2, 1),
+            key(&a, DID, "one", IdentityKind::DidWeb, 0, shared),
+            key(&b, DID, "two", IdentityKind::DidWeb, 2, shared),
         ],
     );
     accept(&entry).unwrap();
     let mut verifier = IdentityVerifier::new(ID).unwrap();
-    event(&mut entry).keys[1] = key(&b, DID, "two", IdentityKind::DidWeb, 0, 2);
+    event(&mut entry).keys[1] = key(&b, DID, "two", IdentityKind::DidWeb, 0, fresh_nonce());
     assert!(verifier.observe_trusted_entry(&entry).is_err());
     assert!(matches!(
         verifier.verify_badge(&entry),
         Err(IdentityVerificationError::MissingProof(_))
     ));
-    event(&mut entry).keys[1] = key(&b, DID, "one", IdentityKind::DidWeb, 0, 1);
+    event(&mut entry).keys[1] = key(&b, DID, "one", IdentityKind::DidWeb, 0, shared);
     assert!(accept(&entry).is_err());
-    event(&mut entry).keys = vec![key(&a, DID, "one", IdentityKind::DidWeb, 0, 1); 17];
+    event(&mut entry).keys = vec![key(&a, DID, "one", IdentityKind::DidWeb, 0, shared); 17];
     assert!(accept(&entry).is_err());
 }
 
@@ -524,7 +548,14 @@ fn rotated_proofs_can_be_observed_in_newest_first_audit_order() {
     let mut newer = badge(
         DID,
         IdentityKind::DidWeb,
-        vec![key(&Signer::ed(5), DID, "two", IdentityKind::DidWeb, 0, 2)],
+        vec![key(
+            &Signer::ed(5),
+            DID,
+            "two",
+            IdentityKind::DidWeb,
+            0,
+            fresh_nonce(),
+        )],
     );
     newer.payload.log_id = "proof-2".into();
     newer.keys_log_id = Some("proof-2".into());

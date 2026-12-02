@@ -95,10 +95,13 @@ mod tests {
         let did = "did:web:operator.example.com";
         let kid = format!("{did}#one");
         let key = Ed25519KeyPair::from_seed_unchecked(&[1; 32]).unwrap();
+        let nonce = ring::rand::generate::<[u8; 32]>(&ring::rand::SystemRandom::new())
+            .unwrap()
+            .expose();
         let input = ans_types::IdentityProofInput::new(
             did,
             id.to_string(),
-            BASE64_URL_SAFE_NO_PAD.encode([2; 32]),
+            BASE64_URL_SAFE_NO_PAD.encode(nonce),
             "https://ra.example.com",
             ans_types::IdentityKind::DidWeb,
         );
