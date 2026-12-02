@@ -33,9 +33,9 @@ impl IdentityProofAlgorithm {
             .as_object()
             .ok_or_else(|| invalid("public JWK must be an object"))?;
         let (key_type, curve, fields): (&str, Option<&str>, &[&str]) = match self {
-            IdentityProofAlgorithm::Es256 => ("EC", Some("P-256"), &["kty", "crv", "x", "y"]),
-            IdentityProofAlgorithm::EdDsa => ("OKP", Some("Ed25519"), &["kty", "crv", "x"]),
-            IdentityProofAlgorithm::Rs256 => ("RSA", None, &["kty", "n", "e"]),
+            Self::Es256 => ("EC", Some("P-256"), &["kty", "crv", "x", "y"]),
+            Self::EdDsa => ("OKP", Some("Ed25519"), &["kty", "crv", "x"]),
+            Self::Rs256 => ("RSA", None, &["kty", "n", "e"]),
         };
         if object.get("kty").and_then(Value::as_str) != Some(key_type)
             || object.get("crv").and_then(Value::as_str) != curve
