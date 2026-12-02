@@ -104,6 +104,7 @@ struct ScittHeaderSupplierInner {
     /// Serialises the lazy-init path so that concurrent first-callers
     /// don't all fetch redundantly.
     init_gate: Mutex<()>,
+    warned_empty: std::sync::atomic::AtomicBool,
 }
 
 impl std::fmt::Debug for ScittHeaderSupplierInner {
@@ -155,6 +156,7 @@ impl ScittHeaderSupplier {
                 init_timeout: DEFAULT_INIT_TIMEOUT,
                 artifacts: RwLock::new(CachedArtifacts::default()),
                 init_gate: Mutex::new(()),
+                warned_empty: std::sync::atomic::AtomicBool::new(false),
             }),
         }
     }
@@ -212,6 +214,7 @@ impl ScittHeaderSupplier {
                 init_timeout: DEFAULT_INIT_TIMEOUT,
                 artifacts: RwLock::new(CachedArtifacts::default()),
                 init_gate: Mutex::new(()),
+                warned_empty: std::sync::atomic::AtomicBool::new(false),
             }),
         }
     }
@@ -236,7 +239,7 @@ impl ScittHeaderSupplier {
                 artifacts.receipt_bytes.is_none() || artifacts.token_exp.is_none()
             };
             if needs_fetch {
-                if Self::do_refresh_inner(&supplier).await {
+                if Self::refresh_artifacts(&supplier).await.is_ok() {
                     consecutive_failures = 0;
                 } else {
                     consecutive_failures = consecutive_failures.saturating_add(1);
@@ -246,12 +249,17 @@ impl ScittHeaderSupplier {
             loop {
                 let sleep_duration = {
                     let artifacts = supplier.artifacts.read().await;
-                    compute_refresh_interval(artifacts.token_exp, &supplier.clock)
+                    compute_refresh_interval(
+                        artifacts
+                            .token_exp
+                            .filter(|_| artifacts.receipt_bytes.is_some()),
+                        &supplier.clock,
+                    )
                 };
 
                 tokio::select! {
                     () = tokio::time::sleep(sleep_duration) => {
-                        if Self::do_refresh_inner(&supplier).await {
+                        if Self::refresh_artifacts(&supplier).await.is_ok() {
                             consecutive_failures = 0;
                         } else {
                             consecutive_failures = consecutive_failures.saturating_add(1);
@@ -331,6 +339,15 @@ impl ScittHeaderSupplier {
             _ => None,
         };
 
+        if receipt_base64.is_none()
+            && status_token_base64.is_none()
+            && !self
+                .inner
+                .warned_empty
+                .swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            tracing::warn!(agent_id = %self.inner.agent_id, "No SCITT artifacts cached; initialize the supplier before serving");
+        }
         ScittOutgoingHeaders {
             receipt_base64,
             status_token_base64,
@@ -341,52 +358,17 @@ impl ScittHeaderSupplier {
     ///
     /// Useful after certificate renewal or version bump.
     pub async fn refresh_now(&self) -> Result<(), ScittError> {
-        self.fetch_and_store_receipt(&self.inner).await?;
-        self.fetch_and_store_token(&self.inner).await?;
-        Ok(())
+        Self::refresh_artifacts(&self.inner).await
     }
 
-    /// Internal refresh that logs errors instead of propagating them.
-    ///
-    /// Returns `true` if both fetches succeeded, `false` otherwise.
-    async fn do_refresh_inner(inner: &ScittHeaderSupplierInner) -> bool {
-        let mut ok = true;
-        if let Err(e) = Self::fetch_and_store_receipt_static(inner).await {
-            tracing::warn!(
-                agent_id = %inner.agent_id,
-                error = %e,
-                "Failed to refresh SCITT receipt"
-            );
-            ok = false;
-        }
-        if let Err(e) = Self::fetch_and_store_token_static(inner).await {
-            tracing::warn!(
-                agent_id = %inner.agent_id,
-                error = %e,
-                "Failed to refresh SCITT status token"
-            );
-            ok = false;
-        }
-        ok
+    async fn refresh_artifacts(inner: &ScittHeaderSupplierInner) -> Result<(), ScittError> {
+        let receipt = Self::fetch_and_store_receipt_static(inner).await.inspect_err(|error|
+            tracing::warn!(agent_id = %inner.agent_id, %error, "Failed to refresh SCITT receipt"));
+        let token = Self::fetch_and_store_token_static(inner).await.inspect_err(|error|
+            tracing::warn!(agent_id = %inner.agent_id, %error, "Failed to refresh SCITT status token"));
+        receipt.and(token)
     }
 
-    /// Fetch, verify, and store the receipt.
-    async fn fetch_and_store_receipt(
-        &self,
-        inner: &ScittHeaderSupplierInner,
-    ) -> Result<(), ScittError> {
-        Self::fetch_and_store_receipt_static(inner).await
-    }
-
-    /// Fetch, verify, and store the status token.
-    async fn fetch_and_store_token(
-        &self,
-        inner: &ScittHeaderSupplierInner,
-    ) -> Result<(), ScittError> {
-        Self::fetch_and_store_token_static(inner).await
-    }
-
-    /// Fetch, verify, and store the receipt (static version for use in spawned tasks).
     async fn fetch_and_store_receipt_static(
         inner: &ScittHeaderSupplierInner,
     ) -> Result<(), ScittError> {
@@ -436,7 +418,7 @@ impl ScittHeaderSupplier {
 /// Compute the refresh interval: 50% of remaining TTL, clamped to a minimum.
 fn compute_refresh_interval(token_exp: Option<i64>, clock: &ClockFn) -> Duration {
     let Some(exp) = token_exp else {
-        // No token yet — retry quickly
+        // The artifact pair is incomplete.
         return MIN_REFRESH_INTERVAL;
     };
     let now = clock();
@@ -906,7 +888,7 @@ mod tests {
                 .with_receipt(id, make_receipt_bytes(&key, br#"{}"#))
                 .with_status_token(
                     id,
-                    make_status_token_bytes(&key, chrono::Utc::now().timestamp() + 3600),
+                    make_status_token_bytes(&key, jiff::Timestamp::now().as_second() + 3600),
                 ),
             calls: AtomicUsize::new(0),
         });
@@ -936,6 +918,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn initialization_deadline_covers_waiting_for_another_initializer() {
+        let (_, store) = make_key_and_store(1);
+        let supplier = ScittHeaderSupplier::from_static_key_store(
+            Uuid::new_v4(),
+            Arc::new(MockScittClient::new()),
+            Arc::new(store),
+        )
+        .with_init_timeout(Duration::from_millis(10));
+        let _in_progress = supplier.inner.init_gate.lock().await;
+        assert!(matches!(
+            supplier.initialize().await,
+            Err(ScittError::InitializationTimeout)
+        ));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pending_receipt_retains_token_and_retries_at_the_minimum_interval() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let (key, store) = make_key_and_store(1);
+        let id = Uuid::nil();
+        let client = Arc::new(CountingClient {
+            inner: MockScittClient::new().with_status_token(
+                id,
+                make_status_token_bytes(&key, jiff::Timestamp::now().as_second() + 3600),
+            ),
+            calls: AtomicUsize::new(0),
+        });
+        let supplier =
+            ScittHeaderSupplier::from_static_key_store(id, client.clone(), Arc::new(store));
+        assert!(supplier.initialize().await.is_err());
+        let headers = supplier.current_headers().await;
+        assert!(headers.receipt_base64.is_none());
+        assert!(headers.status_token_base64.is_some());
+        let _refresh = supplier.start_auto_refresh();
+        tokio::task::yield_now().await;
+        let calls = client.calls.load(Ordering::SeqCst);
+        assert_eq!(calls, 4);
+        tokio::time::advance(MIN_REFRESH_INTERVAL).await;
+        tokio::task::yield_now().await;
+        assert_eq!(client.calls.load(Ordering::SeqCst), calls + 2);
+    }
+
+    #[tokio::test]
     async fn failed_initialization_is_only_retried_explicitly() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let (_, store) = make_key_and_store(1);
@@ -951,8 +976,8 @@ mod tests {
         assert!(supplier.initialize().await.is_err());
         supplier.current_headers().await;
         supplier.current_headers().await;
-        assert_eq!(client.calls.load(Ordering::SeqCst), 1);
-        assert!(supplier.initialize().await.is_err());
         assert_eq!(client.calls.load(Ordering::SeqCst), 2);
+        assert!(supplier.initialize().await.is_err());
+        assert_eq!(client.calls.load(Ordering::SeqCst), 4);
     }
 }

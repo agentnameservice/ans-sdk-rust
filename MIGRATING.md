@@ -168,6 +168,9 @@ served payload segment. Supply only public JWK key parameters when a hint is req
 
 ## DNSSEC-authenticated DANE
 
+Custom `DnsResolver::lookup_tlsa` implementations must authenticate the TLSA owner,
+each alias hop and the returned RRset with DNSSEC. Return only secure records.
+
 DANE binds TLSA records to the queried service name and requires every CNAME hop
 and the terminal TLSA record set to be DNSSEC-secure. Unrelated signed answers,
 unsigned records, and unproven aliases are ignored with `ValidateIfPresent`

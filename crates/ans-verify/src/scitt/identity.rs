@@ -83,12 +83,7 @@ fn bind_receipt_to_peer(
     agent_id: Uuid,
     expected_host: Option<&str>,
 ) -> Result<(), ScittError> {
-    let leaf: ReceiptLeaf = serde_json::from_slice(&receipt.event_bytes)
-        .map_err(|e| ScittError::InvalidReceiptIdentity(e.to_string()))?;
-    let identity = match leaf {
-        ReceiptLeaf::Envelope { payload } => payload.producer.event,
-        ReceiptLeaf::Event(identity) => identity,
-    };
+    let identity = receipt_identity(receipt)?;
     if !identity.ans_name.eq_ignore_ascii_case(ans_name) {
         return Err(ScittError::IdentityBinding(
             "receipt ansName does not match the live registration ansName".into(),
@@ -110,4 +105,18 @@ fn bind_receipt_to_peer(
         }
     }
     Ok(())
+}
+
+fn receipt_identity(receipt: &VerifiedReceipt) -> Result<LeafIdentity, ScittError> {
+    let leaf: ReceiptLeaf = serde_json::from_slice(&receipt.event_bytes)
+        .map_err(|e| ScittError::InvalidReceiptIdentity(e.to_string()))?;
+    Ok(match leaf {
+        ReceiptLeaf::Envelope { payload } => payload.producer.event,
+        ReceiptLeaf::Event(identity) => identity,
+    })
+}
+
+pub fn receipt_ans_name(receipt: &VerifiedReceipt) -> Result<ans_types::AnsName, ScittError> {
+    ans_types::AnsName::parse(&receipt_identity(receipt)?.ans_name)
+        .map_err(|error| ScittError::InvalidReceiptIdentity(error.to_string()))
 }

@@ -1072,6 +1072,8 @@ mod tests {
         let (key, store) = make_key_and_store(1);
         for payload in [
             r#"{"😀":1,"דּ":2}"#.as_bytes(),
+            // Reference TL JCS output exercises UTF-16 key ordering and number formatting.
+            r#"{"number":1e-7,"😀":1,"דּ":"é"}"#.as_bytes(),
             br#"{"a":1e+30,"b":0.000001,"c":1e-7}"#,
         ] {
             let receipt = make_receipt(&key, &[payload], 0);

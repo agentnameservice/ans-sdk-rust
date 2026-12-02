@@ -108,6 +108,10 @@ pub enum ScittError {
     #[error("SCITT initialization timed out")]
     InitializationTimeout,
 
+    /// SCITT was enabled without a trusted verification key store.
+    #[error("SCITT verification requires a trusted key store")]
+    MissingKeyStore,
+
     /// Certificate, receipt, and status token do not name the same peer.
     #[error("ANS identity binding failed: {0}")]
     IdentityBinding(String),

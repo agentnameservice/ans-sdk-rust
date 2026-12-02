@@ -1055,7 +1055,7 @@ impl HickoryDnsResolver {
         query_name: &str,
         fqdn: &Fqdn,
     ) -> Result<Option<Vec<String>>, DnsError> {
-        let response = match self.resolver.txt_lookup(query_name).await {
+        let response = match self.resolver.txt_lookup(format!("{query_name}.")).await {
             Ok(response) => response,
             Err(NetError::Dns(HickoryDnsError::NoRecordsFound(_))) => {
                 return Ok(None);
@@ -1148,7 +1148,11 @@ impl DnsResolver for HickoryDnsResolver {
     ) -> Result<DnsLookupResult<SvcbDiscoveryRecord>, DnsError> {
         tracing::debug!(query = %fqdn, "Querying ANS_DNSAID SVCB discovery records");
 
-        let response = match self.resolver.lookup(fqdn.as_str(), RecordType::SVCB).await {
+        let response = match self
+            .resolver
+            .lookup(format!("{fqdn}."), RecordType::SVCB)
+            .await
+        {
             Ok(response) => response,
             Err(NetError::Dns(HickoryDnsError::NoRecordsFound(_))) => {
                 return Ok(DnsLookupResult::NotFound);
@@ -1305,9 +1309,17 @@ impl DnsResolver for HickoryDnsResolver {
 /// Hickory preserves individual record-set proofs; a secure target does not make
 /// an insecure alias secure. Missing/ambiguous alias evidence is unusable.
 fn secure_tlsa_records(owner: &Name, answers: &[Record]) -> Vec<TlsaRecord> {
-    let Some(owner) = secure_tlsa_owner(owner, answers) else {
+    let Some(validated_owner) = secure_tlsa_owner(owner, answers) else {
+        tracing::warn!(%owner, "TLSA alias chain could not be authenticated");
         return Vec::new();
     };
+    let owner = validated_owner;
+    if answers
+        .iter()
+        .any(|r| r.name == *owner && matches!(r.data, RData::TLSA(_)) && !r.proof.is_secure())
+    {
+        tracing::warn!(%owner, "Discarding TLSA answers without secure DNSSEC proof");
+    }
     answers
         .iter()
         .filter(|record| {

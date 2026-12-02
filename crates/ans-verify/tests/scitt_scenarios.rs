@@ -2142,3 +2142,92 @@ async fn partial_receipt_must_agree_with_the_live_badge() {
         "{outcome:?}"
     );
 }
+
+#[tokio::test]
+async fn partial_token_must_agree_with_the_live_badge_agent_id() {
+    let (key, store) = make_key_and_store(42);
+    let verifier = make_scitt_verifier(
+        HOST,
+        SERVER_FP,
+        IDENTITY_FP,
+        Arc::new(store),
+        ScittTierPolicy::ScittWithBadgeFallback,
+    )
+    .await;
+    let payload = build_cbor_payload(
+        &Uuid::new_v4().to_string(),
+        "ACTIVE",
+        future_exp(),
+        &format!("ans://v1.0.0.{HOST}"),
+        &[],
+        &[(SERVER_FP.into(), "X509-DV-SERVER".into())],
+    );
+    let headers = ScittHeaders::new(None, Some(sign_cose(&key, &payload)));
+    let outcome = verifier
+        .verify_server_with_scitt(HOST, &server_cert(HOST, SERVER_FP), &headers)
+        .await;
+    assert!(matches!(
+        outcome,
+        VerificationOutcome::ScittError(ScittError::IdentityBinding(_))
+    ));
+}
+
+#[tokio::test]
+async fn server_evidence_selects_its_registration_when_versions_share_a_certificate() {
+    let (key, store) = make_key_and_store(1);
+    let store = Arc::new(store);
+    let newer_url = "https://tlog.example.com/v1/agents/22222222-2222-4222-8222-222222222222";
+    let old = make_badge(HOST, "v1.0.0", SERVER_FP, IDENTITY_FP);
+    let mut new_json =
+        serde_json::to_value(make_badge(HOST, "v1.1.0", SERVER_FP, WRONG_FP)).unwrap();
+    new_json["payload"]["producer"]["event"]["ansId"] =
+        serde_json::json!("22222222-2222-4222-8222-222222222222");
+    let newer: Badge = serde_json::from_value(new_json).unwrap();
+    let dns = Arc::new(MockDnsResolver::new().with_records(
+        HOST,
+        vec![
+            dns_record(Some(Version::new(1, 0, 0)), BADGE_URL),
+            dns_record(Some(Version::new(1, 1, 0)), newer_url),
+        ],
+    ));
+    let log = Arc::new(
+        MockTransparencyLogClient::new()
+            .with_badge(BADGE_URL, old)
+            .with_badge(newer_url, newer),
+    );
+    let cert = server_cert(HOST, SERVER_FP);
+    let pair = complete_headers(&key, &make_server_token(&key, SERVER_FP));
+    for policy in [
+        ScittTierPolicy::ScittWithBadgeFallback,
+        ScittTierPolicy::BadgeWithScittEnhancement,
+    ] {
+        let verifier = AnsVerifier::builder()
+            .trusted_ra_domains(["tlog.example.com"])
+            .dns_resolver(dns.clone())
+            .tlog_client(log.clone())
+            .scitt_config(ScittConfig::new().with_tier_policy(policy))
+            .scitt_key_store(store.clone())
+            .build()
+            .await
+            .unwrap();
+        let plain = verifier
+            .verify_server_with_scitt(HOST, &cert, &ScittHeaders::new(None, None))
+            .await;
+        assert!(plain.is_success());
+        for partial in [
+            ScittHeaders::new(pair.receipt.clone(), None),
+            ScittHeaders::new(None, pair.status_token.clone()),
+        ] {
+            let result = verifier
+                .verify_server_with_scitt(HOST, &cert, &partial)
+                .await;
+            assert!(result.is_success());
+            assert_eq!(result.badge().unwrap().agent_version(), "v1.0.0");
+        }
+        let full = verifier.verify_server_with_scitt(HOST, &cert, &pair).await;
+        assert!(full.is_success());
+        if matches!(policy, ScittTierPolicy::BadgeWithScittEnhancement) {
+            assert_eq!(full.badge().unwrap().agent_version(), "v1.0.0");
+        }
+    }
+}

@@ -299,19 +299,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 | Policy | Behavior |
 |--------|----------|
-| `ScittWithBadgeFallback` | Try SCITT first, fall back to badge if no headers (default) |
+| `ScittWithBadgeFallback` | Use SCITT with both artifacts; validate and bind any partial evidence before badge fallback (default) |
 | `RequireScitt` | SCITT required, no badge fallback |
-| `BadgeWithScittEnhancement` | Badge first, upgrade to SCITT if headers present |
+| `BadgeWithScittEnhancement` | Use the badge tier when artifacts are missing; validate all supplied evidence |
 
 ### Verification Tiers
 
 | Tier | Meaning |
 |------|---------|
 | `FullScitt` | Status token + receipt verified and bound to the same peer |
-| `StatusTokenVerified` | Status token verified, receipt absent |
 | `BadgeOnly` | Traditional badge-based verification |
 
-Present but invalid receipts reject under every policy. `RequireScitt` disables badge fallback but still permits the `StatusTokenVerified` tier; applications requiring an inclusion receipt must require `FullScitt`.
+Regular SCITT verification requires both a receipt and status token. `RequireScitt` rejects an incomplete pair. Other policies may use the badge tier after validating any supplied artifact and binding it to the same registration. Present but invalid evidence always rejects. Method B retains its explicitly configured receipt waiver.
 
 ### Inspect SCITT Artifacts
 

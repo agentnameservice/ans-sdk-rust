@@ -674,11 +674,16 @@ impl ServerVerifier {
     /// 7. Compare certificate CN to badge agent.host
     /// 8. Enforce the configured DANE policy, including cache hits
     pub async fn verify(&self, fqdn: &Fqdn, server_cert: &CertIdentity) -> VerificationOutcome {
-        let outcome = self.verify_badge(fqdn, server_cert).await;
+        let outcome = self.verify_badge(fqdn, server_cert, None).await;
         self.enforce_dane(fqdn, server_cert, outcome).await
     }
 
-    async fn verify_badge(&self, fqdn: &Fqdn, server_cert: &CertIdentity) -> VerificationOutcome {
+    async fn verify_badge(
+        &self,
+        fqdn: &Fqdn,
+        server_cert: &CertIdentity,
+        version: Option<&Version>,
+    ) -> VerificationOutcome {
         tracing::info!(fqdn = %fqdn, "Starting server verification");
         tracing::debug!(
             cert_cn = ?server_cert.common_name,
@@ -691,7 +696,10 @@ impl ServerVerifier {
             let cached_badges = cache.get_all_for_fqdn(fqdn).await;
             if !cached_badges.is_empty() {
                 tracing::debug!(fqdn = %fqdn, count = cached_badges.len(), "Scanning cached badges");
-                for cached in &cached_badges {
+                for cached in cached_badges
+                    .iter()
+                    .filter(|entry| matches_badge_version(&entry.badge, version))
+                {
                     let outcome = self.verify_against_badge(&cached.badge, server_cert, fqdn, true);
                     if outcome.is_success() {
                         tracing::debug!(fqdn = %fqdn, "Cache hit — badge matched");
@@ -724,15 +732,18 @@ impl ServerVerifier {
             }
             Err(e) => {
                 tracing::error!(fqdn = %fqdn, error = %e, "DNS lookup failed");
-                return self.handle_dns_error(e, fqdn, server_cert).await;
+                return self.handle_dns_error(e, fqdn, server_cert, version).await;
             }
         };
 
-        // Server certs don't contain version info. Try all badge records by
-        // fingerprint to handle multi-version transitions where both versions
-        // are ACTIVE (see AGENT_TO_AGENT_FLOW §5.3).
-        self.verify_against_records(&records, fqdn, server_cert)
-            .await
+        let outcome = self
+            .verify_against_records(&records, fqdn, server_cert, version)
+            .await;
+        if matches!(outcome, VerificationOutcome::FingerprintMismatch { .. }) {
+            self.verify_with_refresh(fqdn, server_cert, version).await
+        } else {
+            outcome
+        }
     }
 
     /// DANE is an independent policy on every successful server check,
@@ -784,6 +795,7 @@ impl ServerVerifier {
         records: &[BadgeRecord],
         fqdn: &Fqdn,
         server_cert: &CertIdentity,
+        version: Option<&Version>,
     ) -> VerificationOutcome {
         // Sort by version descending (newest first)
         let mut sorted: Vec<_> = records.iter().collect();
@@ -798,7 +810,18 @@ impl ServerVerifier {
             }
         }
 
-        // Fetch all badges in parallel
+        if let Some(version) = version {
+            let exact = sorted.iter().any(|r| r.version() == Some(version));
+            sorted.retain(|r| {
+                if exact {
+                    r.version() == Some(version)
+                } else {
+                    r.version().is_none()
+                }
+            });
+        }
+
+        // Fetch the selected badges in parallel
         let results = self.fetch_badges_parallel(&sorted).await;
 
         let mut last_mismatch: Option<VerificationOutcome> = None;
@@ -825,6 +848,9 @@ impl ServerVerifier {
                 "Checking badge record"
             );
 
+            if !matches_badge_version(&badge, version) {
+                continue;
+            }
             // Cache every successfully fetched badge by version
             if let Some(cache) = &self.cache {
                 let version = record
@@ -852,17 +878,16 @@ impl ServerVerifier {
             }
         }
 
-        // No badge matched by fingerprint. Try refresh-on-mismatch for the
-        // cert renewal case (TLog updated after our DNS lookup).
-        if last_mismatch.is_some() {
-            tracing::info!(fqdn = %fqdn, "No badge matched, attempting refresh-on-mismatch");
-            return self.verify_with_refresh(fqdn, server_cert).await;
+        if let Some(outcome) = last_mismatch {
+            return outcome;
         }
-
-        // All fetches failed
-        match last_error {
-            Some(e) => self.handle_ans_error(e, fqdn, server_cert).await,
-            None => VerificationOutcome::NotAnsAgent {
+        match (last_error, version) {
+            (Some(e), _) => self.handle_ans_error(e, fqdn, server_cert, version).await,
+            (None, Some(version)) => VerificationOutcome::VersionNotPublished {
+                fqdn: fqdn.to_string(),
+                version: version.clone(),
+            },
+            (None, None) => VerificationOutcome::NotAnsAgent {
                 fqdn: fqdn.to_string(),
             },
         }
@@ -986,6 +1011,7 @@ impl ServerVerifier {
         &self,
         fqdn: &Fqdn,
         server_cert: &CertIdentity,
+        version: Option<&Version>,
     ) -> VerificationOutcome {
         // Invalidate all cached badges for this FQDN
         if let Some(cache) = &self.cache {
@@ -1004,83 +1030,8 @@ impl ServerVerifier {
         };
 
         // Try all records — this is the final answer (no further refresh)
-        self.verify_against_records_final(&records, fqdn, server_cert)
+        self.verify_against_records(&records, fqdn, server_cert, version)
             .await
-    }
-
-    /// Try all badge records without further refresh fallback (terminal attempt).
-    async fn verify_against_records_final(
-        &self,
-        records: &[BadgeRecord],
-        fqdn: &Fqdn,
-        server_cert: &CertIdentity,
-    ) -> VerificationOutcome {
-        let mut sorted: Vec<_> = records.iter().collect();
-        sorted.sort_by(|a, b| b.version.cmp(&a.version));
-
-        // Pre-populate the version index from DNS records
-        if let Some(cache) = &self.cache {
-            let versions: Vec<Version> =
-                sorted.iter().filter_map(|r| r.version().cloned()).collect();
-            if !versions.is_empty() {
-                cache.set_version_index(fqdn, versions).await;
-            }
-        }
-
-        // Fetch all badges in parallel
-        let results = self.fetch_badges_parallel(&sorted).await;
-
-        let mut last_mismatch: Option<VerificationOutcome> = None;
-        let mut last_error: Option<AnsError> = None;
-
-        for (record, result) in results {
-            let badge = match result {
-                Ok(b) => b,
-                Err(e) => {
-                    if !e.is_unavailable()
-                        && let Some(cache) = &self.cache
-                    {
-                        cache.invalidate_fqdn(fqdn).await;
-                    }
-                    record_tlog_error(&mut last_error, e);
-                    continue;
-                }
-            };
-
-            // Cache every successfully fetched badge by version
-            if let Some(cache) = &self.cache {
-                let version = record
-                    .version()
-                    .cloned()
-                    .or_else(|| badge.agent_version().parse::<Version>().ok());
-                if let Some(v) = &version {
-                    cache.insert_for_fqdn_version(fqdn, v, badge.clone()).await;
-                }
-            }
-
-            let outcome = self.verify_against_badge(&badge, server_cert, fqdn, true);
-
-            match &outcome {
-                VerificationOutcome::Verified { .. } => {
-                    return outcome;
-                }
-                VerificationOutcome::FingerprintMismatch { .. } => {
-                    last_mismatch = Some(outcome);
-                }
-                _ => return outcome,
-            }
-        }
-
-        // Return last mismatch or last error
-        if let Some(mismatch) = last_mismatch {
-            return mismatch;
-        }
-        match last_error {
-            Some(e) => self.handle_ans_error(e, fqdn, server_cert).await,
-            None => VerificationOutcome::NotAnsAgent {
-                fqdn: fqdn.to_string(),
-            },
-        }
     }
 
     /// Fetch badges from the transparency log in parallel.
@@ -1233,6 +1184,7 @@ impl ServerVerifier {
         error: DnsError,
         fqdn: &Fqdn,
         cert: &CertIdentity,
+        version: Option<&Version>,
     ) -> VerificationOutcome {
         // ANS-6 §9.1: NXDOMAIN is a determinate answer — possibly the
         // post-revocation state — not a lookup failure. Reject without
@@ -1249,7 +1201,9 @@ impl ServerVerifier {
             FailurePolicy::FailOpenWithCache { max_staleness } => {
                 if let Some(cache) = &self.cache {
                     for cached in cache.get_all_for_fqdn_allow_stale(fqdn).await {
-                        if cached.fetched_at.elapsed() < max_staleness {
+                        if cached.fetched_at.elapsed() < max_staleness
+                            && matches_badge_version(&cached.badge, version)
+                        {
                             let outcome =
                                 self.verify_against_badge(&cached.badge, cert, fqdn, true);
                             if outcome.is_success() {
@@ -1268,6 +1222,7 @@ impl ServerVerifier {
         error: AnsError,
         fqdn: &Fqdn,
         cert: &CertIdentity,
+        version: Option<&Version>,
     ) -> VerificationOutcome {
         // ANS-6 §9: only an indeterminate outage permits stale evidence.
         // Keep rejection sticky across a later outage by removing old state.
@@ -1305,7 +1260,9 @@ impl ServerVerifier {
             FailurePolicy::FailOpenWithCache { max_staleness } => {
                 if may_use_stale && let Some(cache) = &self.cache {
                     for cached in cache.get_all_for_fqdn_allow_stale(fqdn).await {
-                        if cached.fetched_at.elapsed() < max_staleness {
+                        if cached.fetched_at.elapsed() < max_staleness
+                            && matches_badge_version(&cached.badge, version)
+                        {
                             let outcome =
                                 self.verify_against_badge(&cached.badge, cert, fqdn, true);
                             if outcome.is_success() {
@@ -1339,6 +1296,12 @@ impl ServerVerifier {
             }
         }
     }
+}
+
+fn matches_badge_version(badge: &Badge, expected: Option<&Version>) -> bool {
+    expected.is_none_or(|version| {
+        badge.agent_version().parse::<Version>().ok().as_ref() == Some(version)
+    })
 }
 
 /// Builder for `ServerVerifier`.
@@ -2162,9 +2125,17 @@ impl AnsVerifier {
     }
 
     #[cfg(feature = "scitt")]
-    async fn verify_badge(&self, peer: ScittPeer<'_>, cert: &CertIdentity) -> VerificationOutcome {
+    async fn verify_badge(
+        &self,
+        peer: ScittPeer<'_>,
+        cert: &CertIdentity,
+        version: Option<&Version>,
+    ) -> VerificationOutcome {
         match peer {
-            ScittPeer::Server(host) => self.server_verifier.verify(host, cert).await,
+            ScittPeer::Server(host) => {
+                let outcome = self.server_verifier.verify_badge(host, cert, version).await;
+                self.server_verifier.enforce_dane(host, cert, outcome).await
+            }
             ScittPeer::Client => self.client_verifier.verify(cert).await,
         }
     }
@@ -2176,13 +2147,16 @@ impl AnsVerifier {
         cert: &CertIdentity,
         headers: &crate::scitt::ScittHeaders,
     ) -> VerificationOutcome {
-        let (Some(config), Some(key_store)) = (&self.scitt_config, &self.scitt_key_store) else {
-            return self.verify_badge(peer, cert).await;
+        let Some(config) = &self.scitt_config else {
+            return self.verify_badge(peer, cert, None).await;
+        };
+        let Some(key_store) = &self.scitt_key_store else {
+            return VerificationOutcome::ScittError(crate::scitt::ScittError::MissingKeyStore);
         };
         match (&headers.receipt, &headers.status_token) {
             (None, None) => {
                 return if config.tier_policy.allows_badge_fallback() {
-                    self.verify_badge(peer, cert).await
+                    self.verify_badge(peer, cert, None).await
                 } else {
                     VerificationOutcome::ScittError(crate::scitt::ScittError::MissingTokenField(
                         "No SCITT headers present and RequireScitt policy is active".into(),
@@ -2197,15 +2171,6 @@ impl AnsVerifier {
             (Some(_), Some(_)) => {}
         }
 
-        let badge = if config.tier_policy.badge_first() {
-            let outcome = self.verify_badge(peer, cert).await;
-            if !outcome.is_success() {
-                return outcome;
-            }
-            outcome.badge().cloned()
-        } else {
-            None
-        };
         let mut outcome = Self::try_scitt_verification(
             cert,
             headers,
@@ -2220,12 +2185,29 @@ impl AnsVerifier {
                 "SCITT headers present without a status token".into(),
             ))
         });
-        if let VerificationOutcome::ScittVerified {
-            badge: verified_badge,
-            ..
-        } = &mut outcome
+        if config.tier_policy.badge_first()
+            && let VerificationOutcome::ScittVerified {
+                status_token,
+                badge,
+                ..
+            } = &mut outcome
         {
-            *verified_badge = badge;
+            match self
+                .verify_badge(peer, cert, Some(status_token.payload.ans_name.version()))
+                .await
+            {
+                VerificationOutcome::Verified {
+                    badge: selected, ..
+                } => {
+                    if let Err(error) =
+                        crate::scitt::bind_status_to_badge(&status_token.payload, &selected)
+                    {
+                        return VerificationOutcome::ScittError(error);
+                    }
+                    *badge = Some(selected);
+                }
+                rejected => return rejected,
+            }
         }
         // Badge verification already enforces DANE; a SCITT-only result still needs it.
         match peer {
@@ -2295,11 +2277,20 @@ impl AnsVerifier {
             ));
         }
 
-        let outcome = self.verify_badge(peer, cert).await;
-        if !outcome.is_success() {
-            return outcome;
-        }
-        let Some(badge) = outcome.badge() else {
+        let receipt_name = match receipt
+            .as_deref()
+            .map(crate::scitt::receipt_ans_name)
+            .transpose()
+        {
+            Ok(name) => name,
+            Err(error) => return VerificationOutcome::ScittError(error),
+        };
+        let version = token
+            .as_ref()
+            .map(|token| token.payload.ans_name.version())
+            .or_else(|| receipt_name.as_ref().map(AnsName::version));
+        let outcome = self.verify_badge(peer, cert, version).await;
+        let VerificationOutcome::Verified { ref badge, .. } = outcome else {
             return outcome;
         };
         if let Some(token) = token
@@ -5715,9 +5706,10 @@ mod tests {
             let outcome = verifier
                 .verify_server_with_scitt(host, &cert, &headers)
                 .await;
-            // No key store → graceful badge fallback
-            assert!(outcome.is_success());
-            assert!(matches!(outcome, VerificationOutcome::Verified { .. }));
+            assert!(matches!(
+                outcome,
+                VerificationOutcome::ScittError(ScittError::MissingKeyStore)
+            ));
         }
 
         // ── No SCITT config passes through to badge ─────────────────────
