@@ -2792,5 +2792,8 @@ async fn unknown_linked_identity_kind_preserves_agent_verification() {
         .await
         .verify(&Fqdn::new(host).unwrap(), &server_cert(host, SERVER_FP))
         .await;
-    assert!(result.is_success(), "{result:?}");
+    assert!(
+        result.is_success(),
+        "unknown linked identity kind rejected the agent"
+    );
 }
