@@ -362,10 +362,16 @@ impl ScittHeaderSupplier {
     }
 
     async fn refresh_artifacts(inner: &ScittHeaderSupplierInner) -> Result<(), ScittError> {
-        let receipt = Self::fetch_and_store_receipt_static(inner).await.inspect_err(|error|
-            tracing::warn!(agent_id = %inner.agent_id, %error, "Failed to refresh SCITT receipt"));
-        let token = Self::fetch_and_store_token_static(inner).await.inspect_err(|error|
-            tracing::warn!(agent_id = %inner.agent_id, %error, "Failed to refresh SCITT status token"));
+        let (receipt, token) = tokio::join!(
+            Self::fetch_and_store_receipt_static(inner),
+            Self::fetch_and_store_token_static(inner),
+        );
+        if let Err(error) = &receipt {
+            tracing::warn!(agent_id = %inner.agent_id, %error, "Failed to refresh SCITT receipt");
+        }
+        if let Err(error) = &token {
+            tracing::warn!(agent_id = %inner.agent_id, %error, "Failed to refresh SCITT status token");
+        }
         receipt.and(token)
     }
 

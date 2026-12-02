@@ -198,5 +198,6 @@ always rejects. Method B's explicit receipt waiver is unchanged.
 
 `ScittHeaderSupplier::current_headers()` is cache-only. Call
 `initialize().await?` during startup, then retain `start_auto_refresh()`'s handle.
-`with_init_timeout()` bounds explicit startup initialization. Until acquisition
-succeeds, cached fields remain absent.
+`with_init_timeout()` bounds explicit startup initialization. Each verified artifact becomes
+available independently. A pending receipt uses the short refresh interval even
+when the cached token has a long remaining lifetime.
