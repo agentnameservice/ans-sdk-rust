@@ -115,7 +115,7 @@ mod rustls_verifier;
 #[cfg(feature = "scitt")]
 mod scitt;
 
-#[cfg(feature = "scitt")]
+#[cfg(any(feature = "scitt", feature = "identity"))]
 mod p256_verify;
 
 #[cfg(feature = "scitt")]
@@ -190,4 +190,11 @@ pub use pop::{ProofResult, VerifyProofOptions, verify_proof};
 pub use scitt::{
     MockScittClient, ParsedCoseSign1, compute_sig_structure_digest, matches_identity_cert,
     matches_server_cert, parse_cose_sign1,
+};
+
+#[cfg(feature = "identity")]
+mod identities;
+#[cfg(feature = "identity")]
+pub use identities::{
+    IdentityVerificationError, IdentityVerifier, MAX_IDENTITY_PROOF_SIZE, VerifiedIdentityProof,
 };

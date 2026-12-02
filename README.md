@@ -156,6 +156,27 @@ and agent links. `IdentityChallengeResponse::prepare_proof` checks the RA's serv
 challenge before returning the exact bytes to sign. `ans_verify::IdentityLogClient`
 reads identity badges, audits, receipts and associations from the configured trusted log.
 
+## Verified Identity proofs
+
+Enable the `identity` feature to verify `did:web` and `did:key` operator proofs
+using their sealed Ed25519, P-256 or RSA methods. Fetch the current badge from a
+trusted HTTPS log. Its `keysLogId` identifies the proof event needed by
+`IdentityVerifier::verify_badge`.
+
+The receipt endpoint serves the latest event. If it is the proof event, enable
+`scitt` as well and pass the receipt to `observe_receipt`. After a link or
+unlink, use a saved receipt for that proof or use `observe_trusted_entry` with
+the matching audit entry fetched from the trusted log. A historical proof
+establishes possession at that event. The current badge supplies current status.
+
+```bash
+cargo run -p ans-verify --features identity --example verify_identity -- \
+  https://tl.example.com 0193f0c5-7b2e-7a41-9c3d-aaaaaaaaaaaa
+```
+
+See the [identity verification guide](docs/SPEC-COMPLIANCE.md) for binding and
+revocation rules.
+
 ## Verification Quick Start
 
 ### Server Verification (Client verifying Server)

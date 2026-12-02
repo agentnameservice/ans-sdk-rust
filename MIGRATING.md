@@ -201,3 +201,22 @@ always rejects. Method B's explicit receipt waiver is unchanged.
 `with_init_timeout()` bounds explicit startup initialization. Each verified artifact becomes
 available independently. A pending receipt uses the short refresh interval even
 when the cached token has a long remaining lifetime.
+
+## Identity proof verification
+
+Current identity badges contain verification methods, not operator JWS proofs.
+Enable `identity` for operator proof verification. The public receipt endpoint
+serves the latest event. With `scitt` also enabled, pass a receipt covering the
+proof at `keysLogId` to `IdentityVerifier::observe_receipt`. After a later event,
+use a saved proof receipt or pass the matching trusted HTTPS audit entry to
+`observe_trusted_entry`.
+
+`verify_badge` binds historical proofs to current VERIFIED status and the exact
+method set. Missing sealed `raId` returns incomplete evidence. Never derive the
+expected RA from an untrusted proof. Observed revocation remains terminal.
+These APIs do not prove audit completeness or checkpoint consistency, and a
+historical proof alone does not attest current status.
+
+The `verify_identity` example demonstrates the public fetch/verify workflow,
+including a historical proof behind a current link event. LEI and ENS proof
+profiles remain postponed by the merged specification.
