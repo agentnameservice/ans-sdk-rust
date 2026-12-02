@@ -1,6 +1,6 @@
 //! Badge data models from the Transparency Log API.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -237,13 +237,13 @@ pub struct AgentEvent {
     pub attestations: Attestations,
     /// When this registration expires, if present in the sealed event.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
     /// When this registration was issued.
-    pub issued_at: DateTime<Utc>,
+    pub issued_at: Timestamp,
     /// Registration Authority ID.
     pub ra_id: String,
     /// Event timestamp.
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
 }
 
 /// Basic agent information.

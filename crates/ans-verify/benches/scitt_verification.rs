@@ -245,7 +245,7 @@ fn mint_receipt(tl_key: &SigningKey, agent_id: Uuid, depth: u32) -> Vec<u8> {
 fn bench_status_token(c: &mut Criterion) {
     let (tl, store) = tl_key();
     let (_, _, fp) = caller_identity();
-    let now = chrono::Utc::now().timestamp();
+    let now = jiff::Timestamp::now().as_second();
     let token = mint_status_token(&tl, Uuid::nil(), &fp, now);
 
     c.bench_function("status_token/verify", |b| {

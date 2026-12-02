@@ -40,7 +40,7 @@ secrecy = { workspace = true }
 rcgen = { workspace = true, features = ["aws_lc_rs"] }
 
 # Utilities
-chrono = { workspace = true }
+jiff = { workspace = true }
 url = { workspace = true }
 urlencoding = { workspace = true }
 uuid = { workspace = true }

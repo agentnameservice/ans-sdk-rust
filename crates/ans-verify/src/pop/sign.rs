@@ -190,7 +190,7 @@ impl Signer {
 }
 
 fn now_unix() -> i64 {
-    chrono::Utc::now().timestamp()
+    jiff::Timestamp::now().as_second()
 }
 
 fn new_jti() -> String {

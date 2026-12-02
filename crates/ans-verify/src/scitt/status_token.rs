@@ -67,7 +67,7 @@ pub fn verify_status_token(
         token_bytes,
         key_store,
         clock_skew_tolerance,
-        chrono::Utc::now().timestamp(),
+        jiff::Timestamp::now().as_second(),
     )
 }
 
@@ -755,7 +755,7 @@ mod tests {
     fn token_not_expired_with_clock_skew() {
         let (signing_key, store) = make_key_and_store(1);
         // exp = 1 second in the past
-        let exp = chrono::Utc::now().timestamp() - 1;
+        let exp = jiff::Timestamp::now().as_second() - 1;
         let payload_bytes = build_cbor_payload(
             &nil_uuid(),
             "ACTIVE",
@@ -778,7 +778,7 @@ mod tests {
         let (signing_key, store) = make_key_and_store(1);
         // exp = exactly at clock_skew boundary: exp = now - tolerance
         let tolerance_secs = 300_i64;
-        let exp = chrono::Utc::now().timestamp() - tolerance_secs;
+        let exp = jiff::Timestamp::now().as_second() - tolerance_secs;
         let payload_bytes = build_cbor_payload(
             &nil_uuid(),
             "ACTIVE",

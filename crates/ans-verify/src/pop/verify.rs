@@ -127,7 +127,9 @@ pub(super) fn verify_proof_unrecorded(
         .filter(|d| *d > Duration::ZERO)
         .unwrap_or(DEFAULT_POP_SKEW);
     let skew_secs = i64::try_from(skew.as_secs()).unwrap_or(i64::MAX);
-    let now = opts.now.unwrap_or_else(|| chrono::Utc::now().timestamp());
+    let now = opts
+        .now
+        .unwrap_or_else(|| jiff::Timestamp::now().as_second());
 
     let (header_b64, payload_b64, sig_b64) = split_compact_jws(proof_jws)?;
     let header = decode_proof_header(header_b64)?;

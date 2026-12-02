@@ -388,7 +388,7 @@ impl TransparencyLogClient for MockTransparencyLogClient {
 mod tests {
     use super::*;
     use ans_types::*;
-    use chrono::Utc;
+    use jiff::Timestamp;
 
     fn create_test_badge() -> Badge {
         serde_json::from_value(serde_json::json!({
@@ -407,10 +407,10 @@ mod tests {
                             "identityCert": { "fingerprint": "SHA256:aebdc9da0c20d6d5e4999a773839095ed050a9d7252bf212056fddc0c38f3496", "type": "X509-OV-CLIENT" },
                             "serverCert": { "fingerprint": "SHA256:e7b64d16f42055d6faf382a43dc35b98be76aba0db145a904b590a034b33b904", "type": "X509-DV-SERVER" }
                         },
-                        "expiresAt": (Utc::now() + chrono::Duration::days(365)).to_rfc3339(),
-                        "issuedAt": Utc::now().to_rfc3339(),
+                        "expiresAt": (Timestamp::now() + std::time::Duration::from_secs(365 * 86_400)),
+                        "issuedAt": Timestamp::now(),
                         "raId": "test-ra",
-                        "timestamp": Utc::now().to_rfc3339()
+                        "timestamp": Timestamp::now()
                     },
                     "keyId": "test-key",
                     "signature": "test-sig"

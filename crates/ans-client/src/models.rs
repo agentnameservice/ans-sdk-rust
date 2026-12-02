@@ -2,7 +2,7 @@
 //!
 //! These types map to the `OpenAPI` specification for the ANS API.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use uuid::Uuid;
@@ -401,7 +401,7 @@ pub struct ChallengeInfo {
     pub dns_record: Option<DnsRecordDetails>,
     /// Challenge expiration.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
 }
 
 /// Action to take in next step.
@@ -461,7 +461,7 @@ pub struct RegistrationPending {
     pub dns_records: Vec<DnsRecord>,
     /// Registration expiration.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
     /// HATEOAS links.
     #[serde(default, deserialize_with = "null_as_default")]
     pub links: Vec<Link>,
@@ -529,13 +529,13 @@ pub struct AgentStatus {
     pub pending_steps: Vec<String>,
     /// When created.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub created_at: Option<DateTime<Utc>>,
+    pub created_at: Option<Timestamp>,
     /// Last updated.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub updated_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<Timestamp>,
     /// Registration expiration.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
 }
 
 /// Detailed agent information.
@@ -562,10 +562,10 @@ pub struct AgentDetails {
     pub endpoints: Vec<AgentEndpoint>,
     /// Registration timestamp.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub registration_timestamp: Option<DateTime<Utc>>,
+    pub registration_timestamp: Option<Timestamp>,
     /// Last renewal timestamp.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_renewal_timestamp: Option<DateTime<Utc>>,
+    pub last_renewal_timestamp: Option<Timestamp>,
     /// Pending registration details.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub registration_pending: Option<RegistrationPending>,
@@ -616,7 +616,7 @@ pub struct AgentSearchResult {
     pub ttl: Option<i32>,
     /// Registration timestamp.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub registration_timestamp: Option<DateTime<Utc>>,
+    pub registration_timestamp: Option<Timestamp>,
     /// Endpoints.
     pub endpoints: Vec<AgentEndpoint>,
     /// HATEOAS links.
@@ -690,7 +690,7 @@ pub struct AgentRevocationResponse {
     /// Status (will be REVOKED).
     pub status: AgentLifecycleStatus,
     /// When revocation occurred.
-    pub revoked_at: DateTime<Utc>,
+    pub revoked_at: Timestamp,
     /// Revocation reason.
     pub reason: RevocationReason,
     /// HATEOAS links.
@@ -714,9 +714,9 @@ pub struct CertificateResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub certificate_serial_number: Option<String>,
     /// Validity start.
-    pub certificate_valid_from: DateTime<Utc>,
+    pub certificate_valid_from: Timestamp,
     /// Validity end.
-    pub certificate_valid_to: DateTime<Utc>,
+    pub certificate_valid_to: Timestamp,
     /// PEM-encoded certificate.
     #[serde(rename = "certificatePEM")]
     pub certificate_pem: String,
@@ -790,9 +790,9 @@ pub struct CsrStatusResponse {
     /// Current status.
     pub status: CsrStatus,
     /// Submission time.
-    pub submitted_at: DateTime<Utc>,
+    pub submitted_at: Timestamp,
     /// Last update time.
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: Timestamp,
     /// Rejection reason (when rejected).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure_reason: Option<String>,
@@ -860,10 +860,10 @@ pub struct EventItem {
     /// Type of event.
     pub event_type: EventType,
     /// When the event occurred.
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// When the agent expires (if applicable).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
     /// Agent ID.
     pub agent_id: Uuid,
     /// ANS name (e.g., `ans://v1.0.0.agent.example.com`).

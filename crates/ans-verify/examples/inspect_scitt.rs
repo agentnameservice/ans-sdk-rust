@@ -33,7 +33,7 @@ use ans_verify::{
     HttpScittClient, ScittClient as _, ScittKeyStore, parse_cose_sign1, verify_receipt,
     verify_status_token,
 };
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 fn section(title: &str) {
     println!();
@@ -58,9 +58,9 @@ fn fail(msg: &str) {
 }
 
 fn ts(unix: i64) -> String {
-    DateTime::<Utc>::from_timestamp(unix, 0)
-        .map(|dt| dt.to_rfc3339())
-        .unwrap_or_else(|| format!("{unix} (invalid)"))
+    Timestamp::from_second(unix)
+        .map(|dt| dt.to_string())
+        .unwrap_or_else(|_| format!("{unix} (invalid)"))
 }
 
 #[tokio::main]
@@ -193,7 +193,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 detail("ANS Name", &p.ans_name.to_string());
                 detail("Issued At", &ts(p.iat));
                 detail("Expires At", &ts(p.exp));
-                let ttl = p.exp - chrono::Utc::now().timestamp();
+                let ttl = p.exp - jiff::Timestamp::now().as_second();
                 if ttl > 0 {
                     detail(
                         "TTL",
