@@ -73,10 +73,17 @@ impl IdentityChallengeResponse {
     ) -> Result<PreparedIdentityProof> {
         let invalid = |message: &str| ClientError::Configuration(message.into());
         if self.expires_at <= jiff::Timestamp::now() {
-            return Err(invalid("identity challenge has expired"));
+            return Err(ClientError::InvalidIdentityChallenge(
+                "identity challenge has expired",
+            ));
         }
-        if self.status == ans_types::IdentityStatus::Revoked {
-            return Err(invalid("a revoked identity cannot prove a new challenge"));
+        if !matches!(
+            self.status,
+            ans_types::IdentityStatus::PendingControl | ans_types::IdentityStatus::Verified
+        ) {
+            return Err(ClientError::InvalidIdentityChallenge(
+                "identity status does not permit proof preparation",
+            ));
         }
         if !matches!(self.kind, IdentityKind::DidWeb | IdentityKind::DidKey) {
             return Err(invalid("this identity profile has no supported JWS proof"));
@@ -89,15 +96,16 @@ impl IdentityChallengeResponse {
             return Err(invalid("kid must name a method of this identity"));
         }
         if self.kind == IdentityKind::DidKey {
-            let id = self
-                .value
-                .strip_prefix("did:key:")
-                .ok_or_else(|| invalid("did:key value is malformed"))?;
+            let id = self.value.strip_prefix("did:key:").ok_or_else(|| {
+                ClientError::InvalidIdentityChallenge("did:key value is malformed")
+            })?;
             if id.is_empty() || kid != format!("{}#{id}", self.value) {
                 return Err(invalid("did:key has exactly one legal kid"));
             }
         } else if !self.value.starts_with("did:web:") {
-            return Err(invalid("did:web value is malformed"));
+            return Err(ClientError::InvalidIdentityChallenge(
+                "did:web value is malformed",
+            ));
         }
         let challenge = self
             .challenges
@@ -110,28 +118,30 @@ impl IdentityChallengeResponse {
             .iter()
             .any(|c| c.signing_input != challenge.signing_input)
         {
-            return Err(invalid("challenge keys disagree on the signing input"));
+            return Err(ClientError::InvalidIdentityChallenge(
+                "challenge keys disagree on the signing input",
+            ));
         }
         let nonce = BASE64_URL_SAFE_NO_PAD
             .decode(&self.nonce)
-            .map_err(|_| invalid("invalid challenge nonce"))?;
+            .map_err(|_| ClientError::InvalidIdentityChallenge("invalid challenge nonce"))?;
         if nonce.len() != 32 {
-            return Err(invalid("challenge nonce must contain 32 bytes"));
+            return Err(ClientError::InvalidIdentityChallenge(
+                "challenge nonce must contain 32 bytes",
+            ));
         }
         let bytes = BASE64_URL_SAFE_NO_PAD
             .decode(&challenge.signing_input)
-            .map_err(|_| invalid("invalid served signingInput"))?;
-        let served: IdentityProofInput = serde_json::from_slice(&bytes)
-            .map_err(|_| invalid("invalid identity proof payload"))?;
+            .map_err(|_| ClientError::InvalidIdentityChallenge("invalid served signingInput"))?;
         let expected = IdentityProofInput::new(
             &self.value,
             &self.identity_id,
             &self.nonce,
             ra_id,
-            self.kind,
+            self.kind.clone(),
         );
-        if served != expected {
-            return Err(invalid(
+        if bytes != serde_json_canonicalizer::to_vec(&expected)? {
+            return Err(ClientError::InvalidIdentityChallenge(
                 "served proof input does not bind the expected identity, nonce and RA",
             ));
         }
@@ -140,11 +150,24 @@ impl IdentityChallengeResponse {
             let object = jwk
                 .as_object()
                 .ok_or_else(|| invalid("public JWK must be an object"))?;
-            if ["d", "p", "q", "dp", "dq", "qi", "oth", "k"]
-                .iter()
-                .any(|name| object.contains_key(*name))
+            let (key_type, curve, fields): (&str, Option<&str>, &[&str]) = match algorithm {
+                IdentityProofAlgorithm::Es256 => ("EC", Some("P-256"), &["kty", "crv", "x", "y"]),
+                IdentityProofAlgorithm::EdDsa => ("OKP", Some("Ed25519"), &["kty", "crv", "x"]),
+                IdentityProofAlgorithm::Rs256 => ("RSA", None, &["kty", "n", "e"]),
+            };
+            if object.get("kty").and_then(Value::as_str) != Some(key_type)
+                || object.get("crv").and_then(Value::as_str) != curve
+                || object.len() != fields.len()
+                || !fields.iter().all(|key| {
+                    object
+                        .get(*key)
+                        .and_then(Value::as_str)
+                        .is_some_and(|v| !v.is_empty())
+                })
             {
-                return Err(invalid("private JWK parameters must never be published"));
+                return Err(invalid(
+                    "supply only the public JWK parameters for the selected algorithm",
+                ));
             }
             header["jwk"] = jwk;
         }

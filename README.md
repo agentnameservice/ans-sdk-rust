@@ -149,6 +149,13 @@ Both API versions support certificate renewal. Submit a CSR or BYOC request with
 `submit_server_cert_renewal`, poll with `get_server_cert_renewal_status`, complete
 ACME validation with `verify_renewal_acme`, or cancel with `cancel_server_cert_renewal`.
 
+## Verified Identity management
+
+The V2 client supports registration, listing, rotation, control proofs, revocation
+and agent links. `IdentityChallengeResponse::prepare_proof` checks the RA's served
+challenge before returning the exact bytes to sign. `ans_verify::IdentityLogClient`
+reads identity badges, audits, receipts and associations from the configured trusted log.
+
 ## Verification Quick Start
 
 ### Server Verification (Client verifying Server)

@@ -13,7 +13,8 @@ mod mock;
 #[cfg(any(test, feature = "test-support"))]
 pub use mock::MockIdentityLogClient;
 
-/// The identity-facing public TL API; independent of the agent-only adapter.
+/// Reads identity data from the configured transparency log. JSON reads rely on
+/// the trusted HTTPS connection. Callers verifying sealed evidence must also check its receipt and operator proof.
 #[async_trait]
 pub trait IdentityLogClient: Send + Sync {
     /// Current identity badge and its proof-event pointer.
@@ -70,6 +71,7 @@ impl HttpTransparencyLogClient {
         let url = base
             .join(path)
             .map_err(|e| TlogError::InvalidUrl(e.to_string()))?;
+        tracing::debug!(%url, "Fetching identity transparency data");
         let mut query = Vec::new();
         if let Some(n) = limit {
             query.push(("limit", n));

@@ -65,7 +65,12 @@ async fn identity_management_covers_the_complete_lifecycle() {
         .mount(&server)
         .await;
     assert_eq!(
-        client.get_identity(ID).await.unwrap().linked_agents[0].agent_id,
+        client
+            .get_identity(ID.parse().unwrap())
+            .await
+            .unwrap()
+            .linked_agents[0]
+            .agent_id,
         AGENT
     );
     Mock::given(method("PUT"))
@@ -77,7 +82,7 @@ async fn identity_management_covers_the_complete_lifecycle() {
         .await;
     assert_eq!(
         client
-            .rotate_identity(ID, &IdentityRegistrationRequest::new(DID))
+            .rotate_identity(ID.parse().unwrap(), &IdentityRegistrationRequest::new(DID))
             .await
             .unwrap()
             .identity_id,
@@ -92,7 +97,10 @@ async fn identity_management_covers_the_complete_lifecycle() {
         .await;
     assert_eq!(
         client
-            .verify_identity_control(ID, &VerifyIdentityControlRequest::new(vec!["a.b.c".into()]))
+            .verify_identity_control(
+                ID.parse().unwrap(),
+                &VerifyIdentityControlRequest::new(vec!["a.b.c".into()])
+            )
             .await
             .unwrap()
             .status,
@@ -107,7 +115,10 @@ async fn identity_management_covers_the_complete_lifecycle() {
         .await;
     assert_eq!(
         client
-            .link_identity_agents(ID, &IdentityLinkRequest::new(vec![AGENT.into()]))
+            .link_identity_agents(
+                ID.parse().unwrap(),
+                &IdentityLinkRequest::new(vec![AGENT.into()])
+            )
             .await
             .unwrap()
             .linked,
@@ -119,7 +130,10 @@ async fn identity_management_covers_the_complete_lifecycle() {
         .expect(1)
         .mount(&server)
         .await;
-    client.unlink_identity_agent(ID, AGENT).await.unwrap();
+    client
+        .unlink_identity_agent(ID.parse().unwrap(), AGENT.parse().unwrap())
+        .await
+        .unwrap();
     Mock::given(method("POST"))
         .and(path(format!("{route}/revoke")))
         .respond_with(ResponseTemplate::new(200).set_body_json(detail("REVOKED")))
@@ -127,7 +141,11 @@ async fn identity_management_covers_the_complete_lifecycle() {
         .mount(&server)
         .await;
     assert_eq!(
-        client.revoke_identity(ID).await.unwrap().status,
+        client
+            .revoke_identity(ID.parse().unwrap())
+            .await
+            .unwrap()
+            .status,
         IdentityStatus::Revoked
     );
     assert!(
@@ -329,34 +347,45 @@ async fn identity_guards_and_batch_bounds_do_not_send_requests() {
             .is_err()
     );
     assert!(legacy.list_identities(None, None).await.is_err());
-    assert!(legacy.get_identity(ID).await.is_err());
+    assert!(legacy.get_identity(ID.parse().unwrap()).await.is_err());
     assert!(
         legacy
-            .rotate_identity(ID, &IdentityRegistrationRequest::new(DID))
+            .rotate_identity(ID.parse().unwrap(), &IdentityRegistrationRequest::new(DID))
             .await
             .is_err()
     );
     assert!(
         legacy
-            .verify_identity_control(ID, &VerifyIdentityControlRequest::new(vec!["proof".into()]))
+            .verify_identity_control(
+                ID.parse().unwrap(),
+                &VerifyIdentityControlRequest::new(vec!["proof".into()])
+            )
             .await
             .is_err()
     );
     assert!(
         legacy
-            .link_identity_agents(ID, &IdentityLinkRequest::new(vec![AGENT.into()]))
+            .link_identity_agents(
+                ID.parse().unwrap(),
+                &IdentityLinkRequest::new(vec![AGENT.into()])
+            )
             .await
             .is_err()
     );
-    assert!(legacy.unlink_identity_agent(ID, AGENT).await.is_err());
-    assert!(legacy.revoke_identity(ID).await.is_err());
+    assert!(
+        legacy
+            .unlink_identity_agent(ID.parse().unwrap(), AGENT.parse().unwrap())
+            .await
+            .is_err()
+    );
+    assert!(legacy.revoke_identity(ID.parse().unwrap()).await.is_err());
     for limit in [0, 101] {
         assert!(v2.list_identities(Some(limit), None).await.is_err());
     }
     for count in [0, 17] {
         assert!(
             v2.verify_identity_control(
-                ID,
+                ID.parse().unwrap(),
                 &VerifyIdentityControlRequest::new(vec!["proof".into(); count])
             )
             .await
@@ -365,9 +394,12 @@ async fn identity_guards_and_batch_bounds_do_not_send_requests() {
     }
     for count in [0, 257] {
         assert!(
-            v2.link_identity_agents(ID, &IdentityLinkRequest::new(vec![AGENT.into(); count]))
-                .await
-                .is_err()
+            v2.link_identity_agents(
+                ID.parse().unwrap(),
+                &IdentityLinkRequest::new(vec![AGENT.into(); count])
+            )
+            .await
+            .is_err()
         );
     }
     assert!(server.received_requests().await.unwrap().is_empty());
@@ -377,4 +409,35 @@ fn linked_identities_preserve_terminal_status() {
     let linked:ans_types::LinkedIdentity=serde_json::from_value(json!({"identityId":"identity","kind":"did:web","value":"did:web:example.com","identityStatus":"REVOKED"})).unwrap();
     assert_eq!(linked.identity_status, Some(IdentityStatus::Revoked));
     assert!(linked.keys.is_empty());
+}
+
+#[test]
+fn signing_rejects_noncanonical_served_payloads_and_unsupported_jwk_members() {
+    let round: IdentityChallengeResponse = serde_json::from_value(challenge()).unwrap();
+    let kid = format!("{DID}#key-1");
+    let input = IdentityProofInput::new(DID, ID, &round.nonce, RA, IdentityKind::DidWeb);
+    for bytes in [
+        serde_json::to_vec_pretty(&input).unwrap(),
+        serde_json::to_vec(&json!([
+            DID,
+            ID,
+            round.nonce,
+            "ans:identity-proof:v1",
+            RA,
+            "did:web"
+        ]))
+        .unwrap(),
+    ] {
+        let mut altered = round.clone();
+        altered.challenges[0].signing_input = BASE64_URL_SAFE_NO_PAD.encode(bytes);
+        assert!(matches!(
+            altered.prepare_proof(RA, IdentityProofAlgorithm::Es256, &kid, None),
+            Err(ans_client::ClientError::InvalidIdentityChallenge(_))
+        ));
+    }
+    let nested = json!({"kty":"EC","crv":"P-256","x":"x","y":"y","keys":[]});
+    assert!(matches!(
+        round.prepare_proof(RA, IdentityProofAlgorithm::Es256, &kid, Some(nested)),
+        Err(ans_client::ClientError::Configuration(_))
+    ));
 }

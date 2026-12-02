@@ -9,7 +9,7 @@ use serde_json::Value;
 pub const IDENTITY_PROOF_PURPOSE: &str = "ans:identity-proof:v1";
 
 /// Identifier kinds recognized by the merged ANS specification.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum IdentityKind {
     /// Web-hosted DID, with challenge-bound key possession.
@@ -24,21 +24,25 @@ pub enum IdentityKind {
     /// ENS; its control-proof profile is postponed.
     #[serde(rename = "ens")]
     Ens,
+    /// Wire value introduced by a newer profile.
+    #[serde(untagged)]
+    Other(String),
 }
 impl IdentityKind {
     /// The exact wire identifier.
-    pub const fn as_str(self) -> &'static str {
+    pub fn as_str(&self) -> &str {
         match self {
             Self::DidWeb => "did:web",
             Self::DidKey => "did:key",
             Self::Lei => "lei",
             Self::Ens => "ens",
+            Self::Other(value) => value,
         }
     }
 }
 
 /// Current lifecycle state of a Verified Identity.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 #[non_exhaustive]
 pub enum IdentityStatus {
@@ -48,6 +52,9 @@ pub enum IdentityStatus {
     Verified,
     /// Terminal revocation; subsequent events cannot restore this identity.
     Revoked,
+    /// Wire value introduced by a newer profile.
+    #[serde(untagged)]
+    Other(String),
 }
 
 /// The exact six-member, domain-separated proof payload served by the RA.
@@ -101,7 +108,7 @@ pub struct ProvenIdentityKey {
 }
 
 /// The immutable identity-event family.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 #[non_exhaustive]
 pub enum IdentityEventType {
@@ -115,6 +122,9 @@ pub enum IdentityEventType {
     IdentityLinked,
     /// Batch of removed links.
     IdentityUnlinked,
+    /// Wire value introduced by a newer profile.
+    #[serde(untagged)]
+    Other(String),
 }
 
 /// Producer-authored identity event, matching the sealed V2 schema.

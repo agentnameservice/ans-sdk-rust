@@ -102,20 +102,52 @@ pub struct Badge {
     pub payload: BadgePayload,
     /// Schema version (`V1` or `V2`).
     pub schema_version: String,
-    /// Computed identity links. `Some([])` means no visible links; absence
-    /// can mean an older badge or an unavailable join (see the marker below).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub identities: Option<Vec<crate::LinkedIdentity>>,
-    /// True when the TL could not compute the identity join. Never interpret
-    /// this as an empty set of identities.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub identities_unavailable: Option<bool>,
+    /// Computed identity associations supplied alongside this agent registration.
+    #[serde(flatten, deserialize_with = "deserialize_identity_links")]
+    pub identity_links: BadgeIdentityLinks,
     /// Signature over the badge.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signature: Option<String>,
     /// Merkle proof for transparency log inclusion.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merkle_proof: Option<MerkleProof>,
+}
+
+/// Optional read-time identity associations on an agent badge.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct BadgeIdentityLinks {
+    /// Computed identity links. `Some([])` means no visible links; absence
+    /// can mean an older badge or an unavailable join (see the marker below).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identities: Option<Vec<crate::LinkedIdentity>>,
+    /// Full number of visible links, including those omitted from the capped list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identities_total: Option<u64>,
+    /// True when the TL could not compute the identity join. Never interpret
+    /// this as an empty set of identities.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identities_unavailable: Option<bool>,
+}
+
+// A malformed optional join must not prevent verification of the signed agent registration.
+fn deserialize_identity_links<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BadgeIdentityLinks, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Join {
+        Available(BadgeIdentityLinks),
+        Malformed(serde::de::IgnoredAny),
+    }
+    match Join::deserialize(deserializer)? {
+        Join::Available(links) if links.identities_unavailable != Some(true) => Ok(links),
+        _ => Ok(BadgeIdentityLinks {
+            identities_unavailable: Some(true),
+            ..Default::default()
+        }),
+    }
 }
 
 impl Badge {
@@ -425,17 +457,32 @@ mod tests {
         let mut value: serde_json::Value = serde_json::from_str(json).unwrap();
         value["identities"] = serde_json::json!([]);
         let empty: Badge = serde_json::from_value(value.clone()).unwrap();
-        assert!(empty.identities.as_ref().unwrap().is_empty());
-        assert_eq!(empty.identities_unavailable, None);
+        assert!(empty.identity_links.identities.as_ref().unwrap().is_empty());
+        assert_eq!(empty.identity_links.identities_unavailable, None);
         assert_eq!(
             serde_json::to_value(empty).unwrap()["identities"],
             serde_json::json!([])
         );
+        value["identities"] = serde_json::json!([{"identityId":"sample","kind":"did:plc","value":"did:plc:sample","identityStatus":"VERIFIED"}]);
+        value["identitiesTotal"] = serde_json::json!(12);
+        let future: Badge = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(future.identity_links.identities_total, Some(12));
+        assert_eq!(
+            future.identity_links.identities.unwrap()[0].kind.as_str(),
+            "did:plc"
+        );
+        value["identities"] = serde_json::json!([{"kind":42}]);
+        let malformed: Badge = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(malformed.identity_links.identities_unavailable, Some(true));
+        assert!(malformed.identity_links.identities.is_none());
         value.as_object_mut().unwrap().remove("identities");
         value["identitiesUnavailable"] = serde_json::json!(true);
         let unavailable: Badge = serde_json::from_value(value).unwrap();
-        assert!(unavailable.identities.is_none());
-        assert_eq!(unavailable.identities_unavailable, Some(true));
+        assert!(unavailable.identity_links.identities.is_none());
+        assert_eq!(
+            unavailable.identity_links.identities_unavailable,
+            Some(true)
+        );
         let roundtrip = serde_json::to_value(unavailable).unwrap();
         assert_eq!(roundtrip["identitiesUnavailable"], true);
         assert!(roundtrip.get("identities").is_none());

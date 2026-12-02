@@ -158,3 +158,10 @@ Call `prepare_proof` with your trusted RA identifier and the chosen method's
 with the raw JOSE signature. ES256 uses P1363, not DER. The RA's served payload
 is preserved verbatim. Submit each distinct key's proof in one
 `VerifyIdentityControlRequest`; private keys remain with the signer.
+
+Management paths take `Uuid` identifiers. Agent badges expose the optional join
+as `identity_links`, including the full `identities_total` count. Unknown profile
+values are preserved. A malformed join sets `identities_unavailable`.
+Identity JSON reads rely on the configured trusted HTTPS log. Proof preparation
+returns `InvalidIdentityChallenge` for a bad RA challenge and signs the original
+served payload segment. Supply only public JWK key parameters when a hint is required.

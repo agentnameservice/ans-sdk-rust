@@ -635,7 +635,7 @@ impl AnsClient {
 
     /// Read one owned identity and its live agent links.
     #[instrument(skip(self))]
-    pub async fn get_identity(&self, identity_id: &str) -> Result<IdentityDetails> {
+    pub async fn get_identity(&self, identity_id: uuid::Uuid) -> Result<IdentityDetails> {
         self.require_v2("get_identity")?;
         self.request("GET", &Self::identity_path(identity_id, ""), None::<&()>)
             .await
@@ -645,7 +645,7 @@ impl AnsClient {
     #[instrument(skip(self, request))]
     pub async fn rotate_identity(
         &self,
-        identity_id: &str,
+        identity_id: uuid::Uuid,
         request: &IdentityRegistrationRequest,
     ) -> Result<IdentityChallengeResponse> {
         self.require_v2("rotate_identity")?;
@@ -657,7 +657,7 @@ impl AnsClient {
     #[instrument(skip(self, request))]
     pub async fn verify_identity_control(
         &self,
-        identity_id: &str,
+        identity_id: uuid::Uuid,
         request: &VerifyIdentityControlRequest,
     ) -> Result<IdentityDetails> {
         self.require_v2("verify_identity_control")?;
@@ -676,7 +676,7 @@ impl AnsClient {
 
     /// Permanently revoke an owned identity.
     #[instrument(skip(self))]
-    pub async fn revoke_identity(&self, identity_id: &str) -> Result<IdentityDetails> {
+    pub async fn revoke_identity(&self, identity_id: uuid::Uuid) -> Result<IdentityDetails> {
         self.require_v2("revoke_identity")?;
         self.request(
             "POST",
@@ -690,7 +690,7 @@ impl AnsClient {
     #[instrument(skip(self, request))]
     pub async fn link_identity_agents(
         &self,
-        identity_id: &str,
+        identity_id: uuid::Uuid,
         request: &IdentityLinkRequest,
     ) -> Result<IdentityLinkResponse> {
         self.require_v2("link_identity_agents")?;
@@ -709,19 +709,22 @@ impl AnsClient {
 
     /// Remove one identity-to-agent association; accepts an empty 204 response.
     #[instrument(skip(self))]
-    pub async fn unlink_identity_agent(&self, identity_id: &str, agent_id: &str) -> Result<()> {
+    pub async fn unlink_identity_agent(
+        &self,
+        identity_id: uuid::Uuid,
+        agent_id: uuid::Uuid,
+    ) -> Result<()> {
         self.require_v2("unlink_identity_agent")?;
-        let suffix = format!("links/{}", urlencoding::encode(agent_id));
+        let suffix = format!("links/{agent_id}");
         self.request_empty("DELETE", &Self::identity_path(identity_id, &suffix))
             .await
     }
 
-    fn identity_path(identity_id: &str, suffix: &str) -> String {
-        let id = urlencoding::encode(identity_id);
+    fn identity_path(identity_id: uuid::Uuid, suffix: &str) -> String {
         if suffix.is_empty() {
-            format!("/v2/ans/identities/{id}")
+            format!("/v2/ans/identities/{identity_id}")
         } else {
-            format!("/v2/ans/identities/{id}/{suffix}")
+            format!("/v2/ans/identities/{identity_id}/{suffix}")
         }
     }
 

@@ -34,8 +34,8 @@ pub mod types;
 
 // Re-export commonly used types at crate root
 pub use badge::{
-    AgentEvent, AgentInfo, Attestations, Badge, BadgePayload, BadgeStatus, CertAttestation,
-    EventType, MerkleProof, Producer,
+    AgentEvent, AgentInfo, Attestations, Badge, BadgeIdentityLinks, BadgePayload, BadgeStatus,
+    CertAttestation, EventType, MerkleProof, Producer,
 };
 pub use error::{CryptoError, ParseError};
 pub use fingerprint::CertFingerprint;
