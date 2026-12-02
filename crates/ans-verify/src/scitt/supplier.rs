@@ -8,11 +8,11 @@
 //! The supplier is `Clone` (wraps `Arc<Inner>`) so a single instance can
 //! be shared across server middleware and client request builders.
 //!
-//! # Lazy initialization
+//! # Initialization
 //!
-//! Construction is infallible — no network calls. The first call to
-//! [`ScittHeaderSupplier::current_headers`] or [`ScittHeaderSupplier::start_auto_refresh`]
-//! triggers the initial fetch lazily.
+//! Construction and header reads perform no network calls. Call
+//! [`ScittHeaderSupplier::initialize`] during startup to await initial artifacts,
+//! or let [`ScittHeaderSupplier::start_auto_refresh`] fetch them in the background.
 //!
 //! # Background refresh
 //!
@@ -87,7 +87,7 @@ struct CachedArtifacts {
     token_exp: Option<i64>,
 }
 
-/// Default timeout for the lazy-init fetch in `current_headers`.
+/// Default timeout for explicit startup initialization.
 const DEFAULT_INIT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Inner state shared via `Arc`.
@@ -98,12 +98,13 @@ struct ScittHeaderSupplierInner {
     clock_skew: Duration,
     /// Clock function for time-sensitive security checks.
     clock: ClockFn,
-    /// Maximum time to wait for the initial fetch in `current_headers`.
+    /// Maximum time to wait for explicit startup initialization.
     init_timeout: Duration,
     artifacts: RwLock<CachedArtifacts>,
     /// Serialises the lazy-init path so that concurrent first-callers
     /// don't all fetch redundantly.
     init_gate: Mutex<()>,
+    warned_empty: std::sync::atomic::AtomicBool,
 }
 
 impl std::fmt::Debug for ScittHeaderSupplierInner {
@@ -121,6 +122,7 @@ impl std::fmt::Debug for ScittHeaderSupplierInner {
 ///
 /// ```rust,ignore
 /// let supplier = ScittHeaderSupplier::new(agent_id, scitt_client, key_store);
+/// supplier.initialize().await?; // acquire artifacts before serving requests
 /// let _refresh = supplier.start_auto_refresh(); // keep token fresh
 ///
 /// let headers = supplier.current_headers().await;
@@ -136,9 +138,9 @@ pub struct ScittHeaderSupplier {
 impl ScittHeaderSupplier {
     /// Create a supplier with a refreshable key store.
     ///
-    /// Construction is infallible — no network calls. The first call to
-    /// [`current_headers`](Self::current_headers) or
-    /// [`start_auto_refresh`](Self::start_auto_refresh) triggers the initial fetch.
+    /// Construction is infallible and performs no network calls. Use
+    /// [`initialize`](Self::initialize) during startup, then retain the handle
+    /// returned by [`start_auto_refresh`](Self::start_auto_refresh).
     pub fn new(
         agent_id: Uuid,
         client: Arc<dyn ScittClient>,
@@ -154,16 +156,13 @@ impl ScittHeaderSupplier {
                 init_timeout: DEFAULT_INIT_TIMEOUT,
                 artifacts: RwLock::new(CachedArtifacts::default()),
                 init_gate: Mutex::new(()),
+                warned_empty: std::sync::atomic::AtomicBool::new(false),
             }),
         }
     }
 
-    /// Set the maximum time to wait for the initial fetch in
-    /// [`current_headers`](Self::current_headers).
-    ///
-    /// Defaults to 30 seconds. If the init fetch exceeds this timeout,
-    /// `current_headers` returns empty headers (the verifier falls back
-    /// to badge-based verification).
+    /// Set the startup acquisition deadline for [`initialize`](Self::initialize).
+    /// Defaults to 30 seconds. Header reads never wait for network acquisition.
     #[allow(clippy::expect_used)] // Intentional: builder-phase invariant, Arc is unshared
     pub fn with_init_timeout(mut self, timeout: Duration) -> Self {
         Arc::get_mut(&mut self.inner)
@@ -215,6 +214,7 @@ impl ScittHeaderSupplier {
                 init_timeout: DEFAULT_INIT_TIMEOUT,
                 artifacts: RwLock::new(CachedArtifacts::default()),
                 init_gate: Mutex::new(()),
+                warned_empty: std::sync::atomic::AtomicBool::new(false),
             }),
         }
     }
@@ -239,7 +239,7 @@ impl ScittHeaderSupplier {
                 artifacts.receipt_bytes.is_none() || artifacts.token_exp.is_none()
             };
             if needs_fetch {
-                if Self::do_refresh_inner(&supplier).await {
+                if Self::refresh_artifacts(&supplier).await.is_ok() {
                     consecutive_failures = 0;
                 } else {
                     consecutive_failures = consecutive_failures.saturating_add(1);
@@ -249,12 +249,17 @@ impl ScittHeaderSupplier {
             loop {
                 let sleep_duration = {
                     let artifacts = supplier.artifacts.read().await;
-                    compute_refresh_interval(artifacts.token_exp, &supplier.clock)
+                    compute_refresh_interval(
+                        artifacts
+                            .token_exp
+                            .filter(|_| artifacts.receipt_bytes.is_some()),
+                        &supplier.clock,
+                    )
                 };
 
                 tokio::select! {
                     () = tokio::time::sleep(sleep_duration) => {
-                        if Self::do_refresh_inner(&supplier).await {
+                        if Self::refresh_artifacts(&supplier).await.is_ok() {
                             consecutive_failures = 0;
                         } else {
                             consecutive_failures = consecutive_failures.saturating_add(1);
@@ -276,48 +281,38 @@ impl ScittHeaderSupplier {
         ScittRefreshHandle { cancel, task }
     }
 
-    /// Get the current headers for outgoing HTTP requests/responses.
+    /// Acquire initial artifacts before serving requests.
     ///
-    /// On first call, performs initial fetch (lazy init). If the fetch fails,
-    /// returns `None` for both fields (remote verifier falls back to badge).
-    ///
-    /// If the status token has expired, returns `None` for the token field.
-    pub async fn current_headers(&self) -> ScittOutgoingHeaders {
-        // Lazy init: serialise via init_gate so concurrent first-callers
-        // don't all trigger redundant fetches.  Re-check artifact state
-        // inside the mutex (double-checked locking) so a failed first
-        // attempt doesn't permanently suppress retries.
-        //
-        // The entire init path (mutex acquisition + HTTP fetch) is wrapped
-        // in a timeout to prevent a slow/hanging TL from blocking all
-        // concurrent requests indefinitely.
-        {
-            let needs_init = {
+    /// Concurrent initializers share one acquisition. A failed or expired
+    /// acquisition may be retried explicitly; header reads never retry it.
+    pub async fn initialize(&self) -> Result<(), ScittError> {
+        let initialize = async {
+            let _guard = self.inner.init_gate.lock().await;
+            let ready = {
                 let artifacts = self.inner.artifacts.read().await;
-                artifacts.receipt_bytes.is_none() || artifacts.status_token_bytes.is_none()
+                artifacts.receipt_bytes.is_some()
+                    && artifacts.status_token_bytes.is_some()
+                    && artifacts
+                        .token_exp
+                        .is_some_and(|exp| (self.inner.clock)() < exp)
             };
-            if needs_init {
-                let timeout = self.inner.init_timeout;
-                let init_future = async {
-                    let _guard = self.inner.init_gate.lock().await;
-                    let still_needs_init = {
-                        let artifacts = self.inner.artifacts.read().await;
-                        artifacts.receipt_bytes.is_none() || artifacts.status_token_bytes.is_none()
-                    };
-                    if still_needs_init {
-                        Self::do_refresh_inner(&self.inner).await;
-                    }
-                };
-                if tokio::time::timeout(timeout, init_future).await.is_err() {
-                    tracing::warn!(
-                        agent_id = %self.inner.agent_id,
-                        timeout_secs = timeout.as_secs(),
-                        "SCITT init fetch timed out — returning empty headers"
-                    );
-                }
+            if ready {
+                Ok(())
+            } else {
+                self.refresh_now().await
             }
-        }
+        };
+        tokio::time::timeout(self.inner.init_timeout, initialize)
+            .await
+            .map_err(|_| ScittError::InitializationTimeout)?
+    }
 
+    /// Read cached headers for outgoing HTTP requests/responses, without I/O.
+    ///
+    /// Before initialization, fields are absent. Expired status tokens are
+    /// omitted; receipts remain available. Use explicit startup initialization
+    /// and background refresh to acquire artifacts outside the request path.
+    pub async fn current_headers(&self) -> ScittOutgoingHeaders {
         let artifacts = self.inner.artifacts.read().await;
 
         let receipt_base64 = artifacts
@@ -344,6 +339,15 @@ impl ScittHeaderSupplier {
             _ => None,
         };
 
+        if receipt_base64.is_none()
+            && status_token_base64.is_none()
+            && !self
+                .inner
+                .warned_empty
+                .swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            tracing::warn!(agent_id = %self.inner.agent_id, "No SCITT artifacts cached; initialize the supplier before serving");
+        }
         ScittOutgoingHeaders {
             receipt_base64,
             status_token_base64,
@@ -354,52 +358,23 @@ impl ScittHeaderSupplier {
     ///
     /// Useful after certificate renewal or version bump.
     pub async fn refresh_now(&self) -> Result<(), ScittError> {
-        self.fetch_and_store_receipt(&self.inner).await?;
-        self.fetch_and_store_token(&self.inner).await?;
-        Ok(())
+        Self::refresh_artifacts(&self.inner).await
     }
 
-    /// Internal refresh that logs errors instead of propagating them.
-    ///
-    /// Returns `true` if both fetches succeeded, `false` otherwise.
-    async fn do_refresh_inner(inner: &ScittHeaderSupplierInner) -> bool {
-        let mut ok = true;
-        if let Err(e) = Self::fetch_and_store_receipt_static(inner).await {
-            tracing::warn!(
-                agent_id = %inner.agent_id,
-                error = %e,
-                "Failed to refresh SCITT receipt"
-            );
-            ok = false;
+    async fn refresh_artifacts(inner: &ScittHeaderSupplierInner) -> Result<(), ScittError> {
+        let (receipt, token) = tokio::join!(
+            Self::fetch_and_store_receipt_static(inner),
+            Self::fetch_and_store_token_static(inner),
+        );
+        if let Err(error) = &receipt {
+            tracing::warn!(agent_id = %inner.agent_id, %error, "Failed to refresh SCITT receipt");
         }
-        if let Err(e) = Self::fetch_and_store_token_static(inner).await {
-            tracing::warn!(
-                agent_id = %inner.agent_id,
-                error = %e,
-                "Failed to refresh SCITT status token"
-            );
-            ok = false;
+        if let Err(error) = &token {
+            tracing::warn!(agent_id = %inner.agent_id, %error, "Failed to refresh SCITT status token");
         }
-        ok
+        receipt.and(token)
     }
 
-    /// Fetch, verify, and store the receipt.
-    async fn fetch_and_store_receipt(
-        &self,
-        inner: &ScittHeaderSupplierInner,
-    ) -> Result<(), ScittError> {
-        Self::fetch_and_store_receipt_static(inner).await
-    }
-
-    /// Fetch, verify, and store the status token.
-    async fn fetch_and_store_token(
-        &self,
-        inner: &ScittHeaderSupplierInner,
-    ) -> Result<(), ScittError> {
-        Self::fetch_and_store_token_static(inner).await
-    }
-
-    /// Fetch, verify, and store the receipt (static version for use in spawned tasks).
     async fn fetch_and_store_receipt_static(
         inner: &ScittHeaderSupplierInner,
     ) -> Result<(), ScittError> {
@@ -449,7 +424,7 @@ impl ScittHeaderSupplier {
 /// Compute the refresh interval: 50% of remaining TTL, clamped to a minimum.
 fn compute_refresh_interval(token_exp: Option<i64>, clock: &ClockFn) -> Duration {
     let Some(exp) = token_exp else {
-        // No token yet — retry quickly
+        // The artifact pair is incomplete.
         return MIN_REFRESH_INTERVAL;
     };
     let now = clock();
@@ -700,7 +675,7 @@ mod tests {
         let agent_id = Uuid::nil();
         let exp = jiff::Timestamp::now().as_second() + 3600;
 
-        let receipt_bytes = make_receipt_bytes(&signing_key, b"test-event");
+        let receipt_bytes = make_receipt_bytes(&signing_key, br#""test-event""#);
         let token_bytes = make_status_token_bytes(&signing_key, exp);
 
         let client: Arc<dyn ScittClient> = Arc::new(
@@ -711,6 +686,7 @@ mod tests {
         let supplier =
             ScittHeaderSupplier::from_static_key_store(agent_id, client, Arc::new(store));
 
+        supplier.initialize().await.unwrap();
         let headers = supplier.current_headers().await;
         assert!(headers.receipt_base64.is_some());
         assert!(headers.status_token_base64.is_some());
@@ -732,7 +708,7 @@ mod tests {
         // valid when verify_status_token runs but will be expired by the time
         // current_headers checks. We use 2h in the past to make verify fail.
         // Instead, test by manually injecting expired artifacts.
-        let receipt_bytes = make_receipt_bytes(&signing_key, b"test-event");
+        let receipt_bytes = make_receipt_bytes(&signing_key, br#""test-event""#);
 
         let client: Arc<dyn ScittClient> =
             Arc::new(MockScittClient::new().with_receipt(agent_id, receipt_bytes));
@@ -748,7 +724,7 @@ mod tests {
         }
 
         let headers = supplier.current_headers().await;
-        // Receipt was not fetched (only manually injected token), but receipt fetch failed
+        // Header reads do not try to fetch the missing receipt.
         // Token should be None because it's expired
         assert!(headers.status_token_base64.is_none());
     }
@@ -761,7 +737,7 @@ mod tests {
         let agent_id = Uuid::nil();
         let exp = jiff::Timestamp::now().as_second() + 3600;
 
-        let receipt_bytes = make_receipt_bytes(&signing_key, b"event");
+        let receipt_bytes = make_receipt_bytes(&signing_key, br#""event""#);
         let token_bytes = make_status_token_bytes(&signing_key, exp);
 
         let client: Arc<dyn ScittClient> = Arc::new(
@@ -884,5 +860,130 @@ mod tests {
         let headers = ScittOutgoingHeaders::default();
         assert!(headers.receipt_base64.is_none());
         assert!(headers.status_token_base64.is_none());
+    }
+
+    #[derive(Debug)]
+    struct CountingClient {
+        inner: MockScittClient,
+        calls: std::sync::atomic::AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl ScittClient for CountingClient {
+        async fn fetch_receipt(&self, id: Uuid) -> Result<Vec<u8>, ScittError> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.inner.fetch_receipt(id).await
+        }
+        async fn fetch_status_token(&self, id: Uuid) -> Result<Vec<u8>, ScittError> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.inner.fetch_status_token(id).await
+        }
+        async fn fetch_root_keys(&self) -> Result<Vec<String>, ScittError> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.inner.fetch_root_keys().await
+        }
+    }
+
+    #[tokio::test]
+    async fn header_reads_never_fetch_cold_cached_or_partial_artifacts() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let (key, store) = make_key_and_store(1);
+        let id = Uuid::nil();
+        let client = Arc::new(CountingClient {
+            inner: MockScittClient::new()
+                .with_receipt(id, make_receipt_bytes(&key, br#"{}"#))
+                .with_status_token(
+                    id,
+                    make_status_token_bytes(&key, jiff::Timestamp::now().as_second() + 3600),
+                ),
+            calls: AtomicUsize::new(0),
+        });
+        let supplier =
+            ScittHeaderSupplier::from_static_key_store(id, client.clone(), Arc::new(store));
+        let (a, b) = tokio::join!(supplier.current_headers(), supplier.current_headers());
+        assert!(a.receipt_base64.is_none() && b.status_token_base64.is_none());
+        assert_eq!(client.calls.load(Ordering::SeqCst), 0);
+        supplier.initialize().await.unwrap();
+        supplier.initialize().await.unwrap();
+        assert_eq!(client.calls.load(Ordering::SeqCst), 2);
+        assert!(
+            supplier
+                .current_headers()
+                .await
+                .status_token_base64
+                .is_some()
+        );
+        {
+            let mut cached = supplier.inner.artifacts.write().await;
+            cached.receipt_bytes = None;
+            cached.token_exp = Some(0);
+        }
+        let headers = supplier.current_headers().await;
+        assert!(headers.receipt_base64.is_none() && headers.status_token_base64.is_none());
+        assert_eq!(client.calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn initialization_deadline_covers_waiting_for_another_initializer() {
+        let (_, store) = make_key_and_store(1);
+        let supplier = ScittHeaderSupplier::from_static_key_store(
+            Uuid::new_v4(),
+            Arc::new(MockScittClient::new()),
+            Arc::new(store),
+        )
+        .with_init_timeout(Duration::from_millis(10));
+        let _in_progress = supplier.inner.init_gate.lock().await;
+        assert!(matches!(
+            supplier.initialize().await,
+            Err(ScittError::InitializationTimeout)
+        ));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pending_receipt_retains_token_and_retries_at_the_minimum_interval() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let (key, store) = make_key_and_store(1);
+        let id = Uuid::nil();
+        let client = Arc::new(CountingClient {
+            inner: MockScittClient::new().with_status_token(
+                id,
+                make_status_token_bytes(&key, jiff::Timestamp::now().as_second() + 3600),
+            ),
+            calls: AtomicUsize::new(0),
+        });
+        let supplier =
+            ScittHeaderSupplier::from_static_key_store(id, client.clone(), Arc::new(store));
+        assert!(supplier.initialize().await.is_err());
+        let headers = supplier.current_headers().await;
+        assert!(headers.receipt_base64.is_none());
+        assert!(headers.status_token_base64.is_some());
+        let _refresh = supplier.start_auto_refresh();
+        tokio::task::yield_now().await;
+        let calls = client.calls.load(Ordering::SeqCst);
+        assert_eq!(calls, 4);
+        tokio::time::advance(MIN_REFRESH_INTERVAL).await;
+        tokio::task::yield_now().await;
+        assert_eq!(client.calls.load(Ordering::SeqCst), calls + 2);
+    }
+
+    #[tokio::test]
+    async fn failed_initialization_is_only_retried_explicitly() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let (_, store) = make_key_and_store(1);
+        let client = Arc::new(CountingClient {
+            inner: MockScittClient::new(),
+            calls: AtomicUsize::new(0),
+        });
+        let supplier = ScittHeaderSupplier::from_static_key_store(
+            Uuid::nil(),
+            client.clone(),
+            Arc::new(store),
+        );
+        assert!(supplier.initialize().await.is_err());
+        supplier.current_headers().await;
+        supplier.current_headers().await;
+        assert_eq!(client.calls.load(Ordering::SeqCst), 2);
+        assert!(supplier.initialize().await.is_err());
+        assert_eq!(client.calls.load(Ordering::SeqCst), 4);
     }
 }
