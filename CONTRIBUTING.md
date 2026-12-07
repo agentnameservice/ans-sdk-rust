@@ -28,3 +28,9 @@ third-party license notices when modifying or incorporating material.
 See the [examples and usage guide](README.md#examples) in the README.
 The [CI workflow](.github/workflows/build-sdk.yml) lists the build, test,
 formatting, and lint checks used for this workspace.
+
+Dependency vulnerabilities are reported in the CI job summary and `audit-report`
+artifact without blocking pull requests. The daily **Dependency Security** workflow
+fails on known vulnerabilities so maintainers can receive GitHub Actions failure
+notifications. License, banned-package, and dependency-source checks still block
+pull requests.

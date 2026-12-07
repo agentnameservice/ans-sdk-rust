@@ -24,9 +24,9 @@ ans-client = { path = "crates/ans-client", version = "0.2.0" }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "time", "macros", "net", "io-util"] }
 
 # TLS
-rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
 tokio-rustls = "0.26.6"
-rustls-pki-types = { version = "1.15.1", features = ["std"] }
+rustls-pki-types = { version = "1.16.0", features = ["std"] }
 
 # HTTP client
 reqwest = { version = "0.13.5", default-features = false, features = [
@@ -36,15 +36,14 @@ reqwest = { version = "0.13.5", default-features = false, features = [
 ] }
 
 # DNS resolution
-hickory-resolver = { version = "0.26.3", features = ["tls-ring", "dnssec-ring", "system-config"] }
+hickory-resolver = { version = "0.26.4", features = ["tls-ring", "dnssec-ring", "system-config"] }
 
 # Cryptography
-sha2 = "0.11.1"
+sha2 = "0.11.3"
 hex = "0.4.3"
 subtle = "2.6.1"
-rcgen = { version = "0.14.10", features = ["pem"] }
-rsa = { version = "0.9.10", features = ["pem"] }
-rand = "0.10.3"
+rcgen = { version = "0.14.11", features = ["pem"] }
+rand = "0.10.4"
 x509-parser = "0.18.1"
 pkcs8 = { version = "0.11.0", features = ["pem"] }
 p256 = { version = "0.14.0", features = ["ecdsa", "pkcs8"] }
@@ -56,7 +55,7 @@ ed25519-dalek = { version = "3.0.0", default-features = false }
 
 # Serialization
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 serde_json_canonicalizer = "0.4.1"
 
 # Error handling
@@ -66,7 +65,7 @@ thiserror = "2.0.21"
 secrecy = { version = "0.10.3", features = ["serde"] }
 
 # Utilities
-jiff = { version = "0.2", default-features = false, features = ["std", "serde"] }
+jiff = { version = "0.2.46", default-features = false, features = ["std", "serde"] }
 url = { version = "2.5.9", features = ["serde"] }
 uuid = { version = "1.26.1", features = ["serde", "v4"] }
 tracing = "0.1.44"
@@ -83,7 +82,7 @@ moka = { version = "0.12.16", features = ["future", "sync"] }
 # Testing
 tokio-test = "0.4.6"
 wiremock = "0.6.5"
-rstest = "0.28.0"
+rstest = "0.29.1"
 test-log = { version = "0.2.21", features = ["trace"] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
