@@ -87,7 +87,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // --- Configure TLS server (verifies client certs against ANS badge) ---
 
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
     let client_verifier = AnsClientCertVerifier::from_pem(certs.ca_pem.as_bytes())?;
     let server_config = rustls::ServerConfig::builder()

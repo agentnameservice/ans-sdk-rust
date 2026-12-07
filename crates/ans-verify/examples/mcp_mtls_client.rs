@@ -88,7 +88,7 @@ async fn main() -> Result<()> {
     println!("  Expected server fingerprint: {expected_fp}");
 
     // Step 2: Build TLS config with ANS verification + mTLS client auth
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
     let ans_verifier = AnsServerCertVerifier::new(expected_fp)?;
     let certs = load_certs(&cert_path)?;

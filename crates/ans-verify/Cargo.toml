@@ -54,7 +54,7 @@ moka = { workspace = true }
 # TLS integration (optional)
 rustls = { workspace = true, optional = true }
 rustls-pki-types = { workspace = true, optional = true }
-webpki-roots = { version = "1.0.11", optional = true }
+webpki-roots = { version = "1.0.12", optional = true }
 futures-util = { workspace = true }
 
 # SCITT verification (optional, behind "scitt" feature)
@@ -110,9 +110,9 @@ rustls = { workspace = true }
 tokio-rustls = { workspace = true }
 rustls-pki-types = { workspace = true }
 rcgen = { workspace = true, features = ["aws_lc_rs"] }
-rmcp = { version = "3.9.0", features = ["client", "transport-streamable-http-client-reqwest"] }
-anyhow = "1.0.104"
-webpki-roots = "1.0.11"
+rmcp = { version = "3.12.1", default-features = false, features = ["client", "transport-streamable-http-client-reqwest"] }
+anyhow = "1.0.105"
+webpki-roots = "1.0.12"
 
 [[example]]
 name = "verify_server"
