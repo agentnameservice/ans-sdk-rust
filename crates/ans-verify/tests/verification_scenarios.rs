@@ -2774,3 +2774,26 @@ async fn server_destinations_outside_the_ans_profile() {
         VerificationOutcome::ParseError(_)
     ));
 }
+
+#[tokio::test]
+async fn unknown_linked_identity_kind_preserves_agent_verification() {
+    let host = "agent.example.com";
+    let mut served = serde_json::to_value(badge(host, "v1.0.0", SERVER_FP, IDENTITY_FP)).unwrap();
+    served["identities"] = serde_json::json!([{"identityId":"example", "kind":"did:plc", "value":"did:plc:example", "identityStatus":"VERIFIED"}]);
+    let dns = Arc::new(MockDnsResolver::new().with_records(
+        host,
+        vec![dns_record(Some(Version::new(1, 0, 0)), BADGE_URL_V1)],
+    ));
+    let tl = Arc::new(
+        MockTransparencyLogClient::new()
+            .with_badge(BADGE_URL_V1, serde_json::from_value(served).unwrap()),
+    );
+    let result = server_verifier(dns, tl)
+        .await
+        .verify(&Fqdn::new(host).unwrap(), &server_cert(host, SERVER_FP))
+        .await;
+    assert!(
+        result.is_success(),
+        "unknown linked identity kind rejected the agent"
+    );
+}

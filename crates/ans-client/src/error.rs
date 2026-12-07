@@ -120,6 +120,10 @@ pub enum ClientError {
     #[error("invalid url: {0}")]
     InvalidUrl(String),
 
+    /// The RA returned a malformed, expired, or incorrectly bound identity challenge.
+    #[error("invalid identity challenge: {0}")]
+    InvalidIdentityChallenge(&'static str),
+
     /// Configuration error.
     #[error("configuration error: {0}")]
     Configuration(String),
