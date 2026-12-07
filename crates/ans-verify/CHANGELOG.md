@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.3.0](https://github.com/agentnameservice/ans-sdk-rust/compare/ans-verify-v0.2.0...ans-verify-v0.3.0) (2026-12-07)
+
+
+### ⚠ BREAKING CHANGES
+
+* align DANE and SCITT verification with merged ANS contracts ([#144](https://github.com/agentnameservice/ans-sdk-rust/issues/144))
+* enforce the ANS naming profile in shared types and CSRs ([#141](https://github.com/agentnameservice/ans-sdk-rust/issues/141))
+* match caller badge versions and migrate public timestamps to jiff ([#140](https://github.com/agentnameservice/ans-sdk-rust/issues/140))
+
+### Features
+
+* add Verified Identity management and transparency clients ([#143](https://github.com/agentnameservice/ans-sdk-rust/issues/143)) ([b53263c](https://github.com/agentnameservice/ans-sdk-rust/commit/b53263c858bc25b609bfead85e40392cfa955749))
+* enforce the ANS naming profile in shared types and CSRs ([#141](https://github.com/agentnameservice/ans-sdk-rust/issues/141)) ([36796db](https://github.com/agentnameservice/ans-sdk-rust/commit/36796db8ff52826c40c53804c2f84da95bbde034))
+* verify identity proofs with a public workflow example ([#145](https://github.com/agentnameservice/ans-sdk-rust/issues/145)) ([321b787](https://github.com/agentnameservice/ans-sdk-rust/commit/321b787d750ff48c21c558e2e7617e5843e7b21c))
+
+
+### Bug Fixes
+
+* align DANE and SCITT verification with merged ANS contracts ([#144](https://github.com/agentnameservice/ans-sdk-rust/issues/144)) ([63dbee3](https://github.com/agentnameservice/ans-sdk-rust/commit/63dbee367d6599db233c4efdeb34432193296023))
+* **deps:** refresh packages and separate vulnerability reporting ([#155](https://github.com/agentnameservice/ans-sdk-rust/issues/155)) ([7b23150](https://github.com/agentnameservice/ans-sdk-rust/commit/7b2315024983f89593940214d9ed336ce3bf28a4))
+* match caller badge versions and migrate public timestamps to jiff ([#140](https://github.com/agentnameservice/ans-sdk-rust/issues/140)) ([1c178cf](https://github.com/agentnameservice/ans-sdk-rust/commit/1c178cf0c3b4b8e4aca6953975485c57fc9b3577))
+
+
+### Miscellaneous
+
+* adopt ANS governance and contribution licensing ([#129](https://github.com/agentnameservice/ans-sdk-rust/issues/129)) ([f6c437a](https://github.com/agentnameservice/ans-sdk-rust/commit/f6c437a45736368f45127d47cdd33eca2e661002))
+
 ## [0.2.0](https://github.com/agentnameservice/ans-sdk-rust/compare/ans-verify-v0.1.5...ans-verify-v0.2.0) (2026-11-06)
 
 

@@ -28,7 +28,7 @@ checksum = "4b46cbb362ab8752921c97e041f5e366ee6297bd428a31275b9fcf1e380f7299"
 
 [[package]]
 name = "ans-client"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ans-types",
  "base64 0.23.1",
@@ -57,7 +57,7 @@ dependencies = [
 
 [[package]]
 name = "ans-types"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "hex",
  "jiff 0.2.46",
@@ -72,7 +72,7 @@ dependencies = [
 
 [[package]]
 name = "ans-verify"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ans-types",
  "anyhow",
