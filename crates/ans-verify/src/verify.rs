@@ -4394,7 +4394,7 @@ mod tests {
     #[cfg(feature = "rustls")]
     #[tokio::test]
     async fn test_client_cert_verifier_without_pem() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let dns = Arc::new(MockDnsResolver::new());
         let tlog = Arc::new(MockTransparencyLogClient::new());
 
@@ -4413,7 +4413,7 @@ mod tests {
     #[cfg(feature = "rustls")]
     #[tokio::test]
     async fn test_client_cert_verifier_with_pem() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let ca = rcgen::generate_simple_self_signed(vec!["ANS Test CA".to_string()]).unwrap();
         let ca_pem = ca.cert.pem();
 
@@ -4436,7 +4436,7 @@ mod tests {
     #[cfg(feature = "rustls")]
     #[tokio::test]
     async fn test_client_cert_verifier_optional_with_pem() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let ca = rcgen::generate_simple_self_signed(vec!["ANS Test CA".to_string()]).unwrap();
         let ca_pem = ca.cert.pem();
 
@@ -4459,7 +4459,7 @@ mod tests {
     #[cfg(feature = "rustls")]
     #[tokio::test]
     async fn test_server_cert_verifier() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let dns = Arc::new(MockDnsResolver::new());
         let tlog = Arc::new(MockTransparencyLogClient::new());
 

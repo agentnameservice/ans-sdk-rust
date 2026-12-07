@@ -418,7 +418,7 @@ mod tests {
 
     #[test]
     fn test_verifier_creation() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let fp = CertFingerprint::parse(
             "SHA256:d8ff1383fe0965ca11b383e095b03cfecbf3285e45b096463a192cf58e18bc67",
         )
@@ -431,7 +431,7 @@ mod tests {
 
     #[test]
     fn test_server_verifier_with_root_store() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let mut root_store = rustls::RootCertStore::empty();
         root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
 
@@ -443,7 +443,7 @@ mod tests {
 
     #[test]
     fn test_server_verifier_supported_schemes_non_empty() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let fp = CertFingerprint::from_bytes([0xab; 32]);
         let verifier = AnsServerCertVerifier::new(fp).unwrap();
         assert!(!verifier.supported_verify_schemes().is_empty());
@@ -451,7 +451,7 @@ mod tests {
 
     #[test]
     fn test_server_verifier_debug_format() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let fp = CertFingerprint::from_bytes([0xab; 32]);
         let verifier = AnsServerCertVerifier::new(fp).unwrap();
         let dbg = format!("{verifier:?}");
@@ -467,7 +467,7 @@ mod tests {
 
     #[test]
     fn test_client_verifier_from_pem_success() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let pem = generate_test_ca_pem();
         let verifier = AnsClientCertVerifier::from_pem(&pem).unwrap();
         assert!(verifier.requires_client_cert());
@@ -475,7 +475,7 @@ mod tests {
 
     #[test]
     fn test_client_verifier_from_pem_optional() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let pem = generate_test_ca_pem();
         let verifier = AnsClientCertVerifier::from_pem_optional(&pem).unwrap();
         assert!(!verifier.requires_client_cert());
@@ -483,21 +483,21 @@ mod tests {
 
     #[test]
     fn test_client_verifier_from_pem_invalid() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let result = AnsClientCertVerifier::from_pem(b"this is not PEM data");
         assert!(result.is_err());
     }
 
     #[test]
     fn test_client_verifier_from_pem_empty() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let result = AnsClientCertVerifier::from_pem(b"");
         assert!(result.is_err());
     }
 
     #[test]
     fn test_client_verifier_from_root_store() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let pem = generate_test_ca_pem();
         let certs = AnsClientCertVerifier::parse_pem_certs(&pem).unwrap();
 
@@ -512,7 +512,7 @@ mod tests {
 
     #[test]
     fn test_client_verifier_debug_format() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let pem = generate_test_ca_pem();
         let verifier = AnsClientCertVerifier::from_pem(&pem).unwrap();
         let dbg = format!("{verifier:?}");
@@ -524,7 +524,7 @@ mod tests {
 
     #[test]
     fn test_client_auth_mandatory_required() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let pem = generate_test_ca_pem();
         let verifier = AnsClientCertVerifier::from_pem(&pem).unwrap();
         assert!(verifier.client_auth_mandatory());
@@ -532,7 +532,7 @@ mod tests {
 
     #[test]
     fn test_client_auth_mandatory_optional() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let pem = generate_test_ca_pem();
         let verifier = AnsClientCertVerifier::from_pem_optional(&pem).unwrap();
         assert!(!verifier.client_auth_mandatory());
@@ -540,7 +540,7 @@ mod tests {
 
     #[test]
     fn test_root_hint_subjects_callable() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let pem = generate_test_ca_pem();
         let verifier = AnsClientCertVerifier::from_pem(&pem).unwrap();
         // Just verify this doesn't panic
@@ -549,7 +549,7 @@ mod tests {
 
     #[test]
     fn test_client_supported_verify_schemes() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let pem = generate_test_ca_pem();
         let verifier = AnsClientCertVerifier::from_pem(&pem).unwrap();
         assert!(!verifier.supported_verify_schemes().is_empty());
