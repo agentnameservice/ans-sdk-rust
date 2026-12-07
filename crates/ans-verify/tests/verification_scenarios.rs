@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use ans_types::*;
 use ans_verify::*;
-use chrono::Utc;
+use jiff::Timestamp;
 use uuid::Uuid;
 
 // =========================================================================
@@ -50,10 +50,10 @@ fn badge_with_status(
                         "identityCert": { "fingerprint": identity_fp, "type": "X509-OV-CLIENT" },
                         "serverCert": { "fingerprint": server_fp, "type": "X509-DV-SERVER" }
                     },
-                    "expiresAt": (Utc::now() + chrono::Duration::days(365)).to_rfc3339(),
-                    "issuedAt": Utc::now().to_rfc3339(),
+                    "expiresAt": (Timestamp::now() + std::time::Duration::from_secs(365 * 86_400)),
+                    "issuedAt": Timestamp::now(),
                     "raId": "test-ra",
-                    "timestamp": Utc::now().to_rfc3339()
+                    "timestamp": Timestamp::now()
                 },
                 "keyId": "test-key",
                 "signature": "test-sig"
@@ -1871,9 +1871,9 @@ async fn test_6_3_no_matching_version() {
         .verify(&mtls_cert(host, "v1.0.0", IDENTITY_FP))
         .await;
 
-    // Badge's ans_name (v1.0.1) won't match cert's ans_name (v1.0.0)
+    // Missing caller-version evidence stops before fetching another version.
     assert!(
-        matches!(outcome, VerificationOutcome::AnsNameMismatch { .. }),
+        matches!(outcome, VerificationOutcome::VersionNotPublished { .. }),
         "No matching version should reject, got: {:?}",
         outcome
     );
@@ -2693,4 +2693,39 @@ async fn test_11_3_versionless_record_caches_correctly() {
         "Second verify should use cached badge, got: {:?}",
         outcome2
     );
+}
+
+#[tokio::test]
+async fn missing_version_during_refresh_invalidates_the_old_badge() {
+    let host = "agent.example.com";
+    let fqdn = Fqdn::new(host).unwrap();
+    let version = Version::new(1, 0, 0);
+    let cache = Arc::new(BadgeCache::new(CacheConfig::default()));
+    cache
+        .insert_for_fqdn_version(&fqdn, &version, badge(host, "v1.0.0", SERVER_FP, WRONG_FP))
+        .await;
+    let dns = Arc::new(MockDnsResolver::new().with_records(
+        host,
+        vec![dns_record(Some(Version::new(1, 0, 1)), BADGE_URL_V2)],
+    ));
+    let tlog = Arc::new(
+        MockTransparencyLogClient::new()
+            .with_badge(BADGE_URL_V2, badge(host, "v1.0.1", SERVER_FP, IDENTITY_FP)),
+    );
+    let verifier = ClientVerifier::builder()
+        .trusted_ra_domains(["tlog.example.com"])
+        .dns_resolver(dns)
+        .tlog_client(tlog)
+        .cache(cache.clone())
+        .build()
+        .await
+        .unwrap();
+    let outcome = verifier
+        .verify(&mtls_cert(host, "v1.0.0", IDENTITY_FP))
+        .await;
+    assert!(matches!(
+        outcome,
+        VerificationOutcome::VersionNotPublished { .. }
+    ));
+    assert!(cache.get_by_fqdn_version(&fqdn, &version).await.is_none());
 }

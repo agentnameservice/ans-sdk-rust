@@ -221,6 +221,14 @@ pub enum VerificationOutcome {
         fqdn: String,
     },
 
+    /// The host has badge records but none for the caller's certificate version.
+    VersionNotPublished {
+        /// Host named by the peer.
+        fqdn: String,
+        /// Version from the peer's identity certificate.
+        version: Version,
+    },
+
     /// Badge status is invalid for connections.
     InvalidStatus {
         /// The invalid status.
@@ -363,6 +371,9 @@ impl VerificationOutcome {
         match self {
             Self::Verified { badge, .. } => Ok(badge),
             Self::NotAnsAgent { fqdn } => Err(AnsError::Dns(DnsError::NotFound { fqdn })),
+            Self::VersionNotPublished { fqdn, version } => Err(AnsError::Verification(
+                VerificationError::VersionNotPublished { fqdn, version },
+            )),
             Self::InvalidStatus { status, .. } => {
                 Err(AnsError::Verification(VerificationError::InvalidStatus {
                     status,
@@ -1546,29 +1557,11 @@ impl ClientVerifier {
                         .invalidate(&CacheKey::fqdn_version(&fqdn, &version))
                         .await;
                 }
-                tracing::debug!("No badge for specific version, trying preferred badge");
-                // Try to find any badge
-                match self.dns_resolver.find_preferred_badge(&fqdn).await {
-                    Ok(Some(record)) => {
-                        tracing::debug!(url = %record.url, version = ?record.version, "Using preferred badge");
-                        record
-                    }
-                    Ok(None) => {
-                        if let Some(cache) = &self.cache {
-                            cache.invalidate_fqdn(&fqdn).await;
-                        }
-                        tracing::warn!(fqdn = %fqdn, "No badge record found - not an ANS agent");
-                        return VerificationOutcome::NotAnsAgent {
-                            fqdn: fqdn.to_string(),
-                        };
-                    }
-                    Err(e) => {
-                        tracing::error!(error = %e, "DNS lookup failed");
-                        return self
-                            .handle_dns_error(e, &fqdn, &version, client_cert, &ans_name)
-                            .await;
-                    }
-                }
+                tracing::warn!(%fqdn, %version, "Caller badge version is not published");
+                return VerificationOutcome::VersionNotPublished {
+                    fqdn: fqdn.to_string(),
+                    version,
+                };
             }
             Err(e) => {
                 tracing::error!(error = %e, "DNS lookup failed");
@@ -1754,15 +1747,13 @@ impl ClientVerifier {
             .await
         {
             Ok(Some(record)) => record,
-            Ok(None) => match self.dns_resolver.find_preferred_badge(fqdn).await {
-                Ok(Some(record)) => record,
-                Ok(None) => {
-                    return VerificationOutcome::NotAnsAgent {
-                        fqdn: fqdn.to_string(),
-                    };
-                }
-                Err(e) => return VerificationOutcome::DnsError(e),
-            },
+            Ok(None) => {
+                tracing::warn!(%fqdn, %version, "Caller badge version is not published");
+                return VerificationOutcome::VersionNotPublished {
+                    fqdn: fqdn.to_string(),
+                    version: version.clone(),
+                };
+            }
             Err(e) => return VerificationOutcome::DnsError(e),
         };
 
@@ -3024,7 +3015,7 @@ mod tests {
     use super::*;
     use crate::dns::MockDnsResolver;
     use crate::tlog::MockTransparencyLogClient;
-    use chrono::Utc;
+    use jiff::Timestamp;
     use uuid::Uuid;
 
     // Compile-time thread safety proof — fails compilation if any field
@@ -3052,10 +3043,10 @@ mod tests {
                             "identityCert": { "fingerprint": identity_fp, "type": "X509-OV-CLIENT" },
                             "serverCert": { "fingerprint": server_fp, "type": "X509-DV-SERVER" }
                         },
-                        "expiresAt": (Utc::now() + chrono::Duration::days(365)).to_rfc3339(),
-                        "issuedAt": Utc::now().to_rfc3339(),
+                        "expiresAt": (Timestamp::now() + std::time::Duration::from_secs(365 * 86_400)),
+                        "issuedAt": Timestamp::now(),
                         "raId": "test-ra",
-                        "timestamp": Utc::now().to_rfc3339()
+                        "timestamp": Timestamp::now()
                     },
                     "keyId": "test-key",
                     "signature": "test-sig"

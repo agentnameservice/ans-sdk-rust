@@ -28,7 +28,7 @@ hex = { workspace = true }
 subtle = { workspace = true }
 
 # Utilities
-chrono = { workspace = true }
+jiff = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
 

@@ -11,7 +11,7 @@ use std::time::Duration;
 use ans_types::*;
 use ans_verify::*;
 use base64::prelude::{BASE64_STANDARD, Engine as _};
-use chrono::Utc;
+use jiff::Timestamp;
 use p256::ecdsa::{SigningKey, signature::hazmat::PrehashSigner as _};
 use p256::pkcs8::EncodePublicKey as _;
 use sha2::{Digest, Sha256};
@@ -59,10 +59,10 @@ fn make_badge_with_status(
                         "identityCert": { "fingerprint": identity_fp, "type": "X509-OV-CLIENT" },
                         "serverCert": { "fingerprint": server_fp, "type": "X509-DV-SERVER" }
                     },
-                    "expiresAt": (Utc::now() + chrono::Duration::days(365)).to_rfc3339(),
-                    "issuedAt": Utc::now().to_rfc3339(),
+                    "expiresAt": (Timestamp::now() + std::time::Duration::from_secs(365 * 86_400)),
+                    "issuedAt": Timestamp::now(),
                     "raId": "test-ra",
-                    "timestamp": Utc::now().to_rfc3339()
+                    "timestamp": Timestamp::now()
                 },
                 "keyId": "test-key",
                 "signature": "test-sig"
@@ -141,7 +141,7 @@ fn build_cbor_payload(
     identity_certs: &[(String, String)],
     server_certs: &[(String, String)],
 ) -> Vec<u8> {
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let mut pairs: Vec<(ciborium::Value, ciborium::Value)> = Vec::new();
     pairs.push((
         ciborium::Value::Integer(1.into()),

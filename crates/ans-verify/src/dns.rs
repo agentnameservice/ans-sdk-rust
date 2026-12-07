@@ -119,7 +119,7 @@ impl BadgeRecord {
             if let Some(v) = part.strip_prefix("v=") {
                 format_version = Some(v.to_string());
             } else if let Some(v) = part.strip_prefix("version=") {
-                version = Version::parse(v).ok();
+                version = Some(Version::parse(v)?);
             } else if let Some(u) = part.strip_prefix("url=") {
                 // Validate URL syntax but store as String to avoid exposing url::Url
                 url::Url::parse(u).map_err(|e| ParseError::InvalidUrl(e.to_string()))?;
@@ -554,7 +554,7 @@ impl TxtDiscoveryRecord {
             if let Some(v) = part.strip_prefix("v=") {
                 format_version = Some(v.to_string());
             } else if let Some(v) = part.strip_prefix("version=") {
-                version = Version::parse(v).ok();
+                version = Some(Version::parse(v)?);
             } else if let Some(p) = part.strip_prefix("p=") {
                 protocol_token = Some(p.to_string());
             } else if let Some(m) = part.strip_prefix("mode=") {
@@ -777,13 +777,13 @@ pub trait DnsResolver: Send + Sync {
         version: &Version,
     ) -> Result<Option<BadgeRecord>, DnsError> {
         let records = self.get_badge_records(fqdn).await?;
-        // Find record with matching version, or if version is None in record, it matches any
-        Ok(records.into_iter().find(|r| {
-            match &r.version {
-                Some(v) => v == version,
-                None => true, // Record without version can match any version
-            }
-        }))
+        // Exact version wins regardless of DNS answer order. Retain the
+        // legacy versionless fallback only when no exact record exists.
+        Ok(records
+            .iter()
+            .find(|record| record.version.as_ref() == Some(version))
+            .or_else(|| records.iter().find(|record| record.version.is_none()))
+            .cloned())
     }
 
     /// Find the first ACTIVE badge (or any if none specified as active).
@@ -1614,6 +1614,13 @@ mod tests {
         assert_eq!(record.version, Some(Version::new(1, 0, 0)));
     }
 
+    #[test]
+    fn malformed_badge_version_is_not_a_legacy_record() {
+        let result =
+            BadgeRecord::parse("v=ans-badge1; version=v1.0.0-rc1; url=https://tl.example/agent");
+        assert!(matches!(result, Err(ParseError::InvalidVersion(_))));
+    }
+
     #[tokio::test]
     async fn test_mock_resolver_found() {
         let record = BadgeRecord {
@@ -1700,6 +1707,39 @@ mod tests {
             .await
             .unwrap();
         assert!(found.is_none());
+    }
+
+    #[tokio::test]
+    async fn exact_badge_version_precedes_legacy_versionless_record() {
+        let legacy = BadgeRecord::new("ans-badge1", None, "https://tl.example.com/legacy");
+        let exact = BadgeRecord::new(
+            "ans-badge1",
+            Some(Version::new(1, 2, 3)),
+            "https://tl.example.com/exact",
+        );
+        let host = Fqdn::new("agent.example.com").unwrap();
+        for records in [
+            vec![legacy.clone(), exact.clone()],
+            vec![exact.clone(), legacy.clone()],
+        ] {
+            let resolver = MockDnsResolver::new().with_records(host.as_str(), records);
+            assert_eq!(
+                resolver
+                    .find_badge_for_version(&host, &Version::new(1, 2, 3))
+                    .await
+                    .unwrap()
+                    .map(|record| record.url),
+                Some(exact.url.clone())
+            );
+            assert_eq!(
+                resolver
+                    .find_badge_for_version(&host, &Version::new(2, 0, 0))
+                    .await
+                    .unwrap()
+                    .map(|record| record.url),
+                Some(legacy.url.clone())
+            );
+        }
     }
 
     // -----------------------------------------------------------------
