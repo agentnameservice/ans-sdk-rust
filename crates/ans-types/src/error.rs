@@ -45,6 +45,10 @@ pub enum ParseError {
     #[error("Invalid FQDN: {0}")]
     InvalidFqdn(String),
 
+    /// Valid network destination that cannot be registered as an ANS host.
+    #[error("IP addresses and single-label hosts cannot be ANS agent hosts: {0}")]
+    NotAgentHost(String),
+
     /// Invalid version format
     #[error("Invalid version format: {0}")]
     InvalidVersion(String),

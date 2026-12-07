@@ -308,6 +308,13 @@ pub enum VerificationOutcome {
 }
 
 impl VerificationOutcome {
+    fn server_host_error(error: ans_types::ParseError) -> Self {
+        match error {
+            ans_types::ParseError::NotAgentHost(fqdn) => Self::NotAnsAgent { fqdn },
+            other => Self::ParseError(other),
+        }
+    }
+
     /// Check if verification was successful.
     pub fn is_success(&self) -> bool {
         match self {
@@ -2010,7 +2017,7 @@ impl AnsVerifier {
     ) -> VerificationOutcome {
         let fqdn = match Fqdn::new(fqdn.as_ref()) {
             Ok(f) => f,
-            Err(e) => return VerificationOutcome::ParseError(e),
+            Err(e) => return VerificationOutcome::server_host_error(e),
         };
         self.server_verifier.verify(&fqdn, server_cert).await
     }
@@ -2022,7 +2029,10 @@ impl AnsVerifier {
 
     /// Pre-fetch a badge for caching (before TLS connection).
     pub async fn prefetch(&self, fqdn: impl AsRef<str>) -> AnsResult<Badge> {
-        let fqdn = Fqdn::new(fqdn.as_ref())?;
+        let fqdn = match Fqdn::new(fqdn.as_ref()) {
+            Ok(host) => host,
+            Err(error) => return VerificationOutcome::server_host_error(error).into_result(),
+        };
         self.server_verifier.prefetch(&fqdn).await
     }
 
@@ -2103,7 +2113,7 @@ impl AnsVerifier {
         let fqdn_str = fqdn.as_ref();
         let parsed_fqdn = match Fqdn::new(fqdn_str) {
             Ok(f) => f,
-            Err(e) => return VerificationOutcome::ParseError(e),
+            Err(e) => return VerificationOutcome::server_host_error(e),
         };
 
         let Some(config) = &self.scitt_config else {
