@@ -192,9 +192,9 @@ Enable with `features = ["scitt"]` for offline-capable verification using signed
 2. Verify the status token: COSE_Sign1 signature, expiry, agent status
 3. Match certificate fingerprint against the token's cert array
 4. Verify the receipt's COSE_Sign1 signature and Merkle inclusion proof, then bind its full ANS name and agent identifier to the token and its host to the peer
-5. Result: `ScittVerified` with tier (`FullScitt` or `StatusTokenVerified`)
+5. Result: `ScittVerified` with tier `FullScitt`
 
-Badge fallback is available only when both SCITT headers are absent and the configured `ScittTierPolicy` allows it. Present but invalid evidence rejects, including an expired token or invalid receipt. A valid token without a receipt yields `StatusTokenVerified`, even under `RequireScitt`; require `FullScitt` if your application needs an inclusion receipt. Status-token clock skew is capped at ten minutes.
+When either artifact is absent, policies permitting badge fallback first validate any supplied artifact and bind it to the live badge. Invalid or expired evidence rejects. `RequireScitt` requires both artifacts. Method B retains its explicit receipt waiver. Status-token clock skew is capped at ten minutes.
 
 ```rust
 use std::sync::Arc;
@@ -225,12 +225,14 @@ let outcome = verifier
 
 ### Agent-Side Header Supply
 
-Use `ScittHeaderSupplier` for agents to maintain fresh SCITT artifacts:
+Initialize the supplier before serving requests. Keep the refresh handle alive while the agent serves cached headers.
 
 ```rust
 use ans_verify::{ScittHeaderSupplier, HttpScittClient};
 
 let supplier = ScittHeaderSupplier::new(agent_id, scitt_client, key_store);
+supplier.initialize().await?;
+let _refresh = supplier.start_auto_refresh();
 let headers = supplier.current_headers().await;
 // headers.receipt_base64 → X-SCITT-Receipt
 // headers.status_token_base64 → X-ANS-Status-Token

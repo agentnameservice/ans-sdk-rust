@@ -165,3 +165,39 @@ values are preserved. A malformed join sets `identities_unavailable`.
 Identity JSON reads rely on the configured trusted HTTPS log. Proof preparation
 returns `InvalidIdentityChallenge` for a bad RA challenge and signs the original
 served payload segment. Supply only public JWK key parameters when a hint is required.
+
+## DNSSEC-authenticated DANE
+
+Custom `DnsResolver::lookup_tlsa` implementations must authenticate the TLSA owner,
+each alias hop and the returned RRset with DNSSEC. Return only secure records.
+
+DANE binds TLSA records to the queried service name and requires every CNAME hop
+and the terminal TLSA record set to be DNSSEC-secure. Unrelated signed answers,
+unsigned records, and unproven aliases are ignored with `ValidateIfPresent`
+and cannot satisfy `Required`.
+
+## SCITT transport
+
+SCITT HTTP clients require HTTPS and reject redirects, including root-key
+fetches. Configure the final trusted TL URL.
+
+## Canonical SCITT receipts
+
+Receipt payloads must already be RFC 8785 canonical JSON. Verification checks
+the original COSE signature before issuer and canonical-form checks. Producers
+must canonicalize before signing.
+
+## Regular SCITT artifact policy
+
+Regular SCITT verification requires both artifacts. `RequireScitt` rejects an
+incomplete pair. Fallback policies verify any supplied evidence before
+consulting the badge and bind it to the same registration. Invalid evidence
+always rejects. Method B's explicit receipt waiver is unchanged.
+
+## Outgoing SCITT headers
+
+`ScittHeaderSupplier::current_headers()` is cache-only. Call
+`initialize().await?` during startup, then retain `start_auto_refresh()`'s handle.
+`with_init_timeout()` bounds explicit startup initialization. Each verified artifact becomes
+available independently. A pending receipt uses the short refresh interval even
+when the cached token has a long remaining lifetime.

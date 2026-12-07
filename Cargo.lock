@@ -105,6 +105,7 @@ dependencies = [
  "rustls-pki-types",
  "serde",
  "serde_json",
+ "serde_json_canonicalizer",
  "sha2",
  "subtle",
  "test-log",
